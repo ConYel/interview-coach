@@ -12,8 +12,7 @@ ENV PATH=/opt/python/bin:$PATH UV_PYTHON_DOWNLOADS=never UV_NATIVE_TLS=true UV_L
 ENTRYPOINT []
 WORKDIR /app
 
-# The runtime stages start from the toolchain image that make toolchain built
-# once, so make build never downloads or rebuilds Python.
+# FROM toolchain image: build never downloads Python
 FROM ${TOOLCHAIN_ID} AS dependencies
 COPY pyproject.toml uv.lock ./
 RUN UV_CACHE_DIR=/cache uv sync --locked --offline --no-dev --no-install-project
@@ -26,10 +25,10 @@ RUN rm -r ensurepip idlelib tkinter turtledemo site-packages config-* lib-dynloa
     find . -exec touch -t 198001010000 {} + && \
     PYTHONDONTWRITEBYTECODE=1 python3.15 -m zipfile -c ../python315.zip *
 
-# CPython searches python315.zip natively. Fixed ZIP timestamps make repacking deterministic.
+# CPython reads python315.zip natively; fixed timestamps = same zip every build
 FROM scratch AS app
 COPY --from=runtime /lib/ld-musl-x86_64.so.1 /lib/ld-musl-x86_64.so.1
-# uv's venv points to python3, not the versioned interpreter filename.
+# uv venv links python3, not python3.15
 COPY --from=runtime /opt/python/bin/python3.15 /opt/python/bin/python3
 COPY --from=runtime /opt/python/lib/python315.zip /opt/python/lib/python315.zip
 COPY --from=runtime /opt/python/lib-dynload/ /opt/python/lib/python3.15/lib-dynload/

@@ -3,7 +3,7 @@
 .DEFAULT_GOAL := help
 IMAGE := localhost/interview-coach
 TOOLCHAIN := $(IMAGE)-toolchain
-# A local image has no registry @sha256, so its image ID is the content pin.
+# local image: no registry @sha256, ID = pin
 TOOLCHAIN_ID := 1e9f693c8de119d9028571502e75304d5c3e641ad0232d12aef440f8706783b7
 VENV_VOL := interview-coach-venv
 CACHE_VOL := interview-coach-uv-cache
@@ -53,8 +53,7 @@ toolchain: rootless
 	$(BUILD) --target toolchain -t $(TOOLCHAIN) --build-arg TOOLCHAIN_ID=scratch .
 	@podman image inspect --format 'TOOLCHAIN_ID := {{.Id}}' $(TOOLCHAIN)
 
-# --reinstall fills the cache even when the venv is already complete, because
-# the offline build installs only from that cache.
+# --reinstall: offline build installs only from cache, fill it even if venv full
 fetch: toolchain-check volumes
 	$(DEV) sh -c 'uv lock && uv sync --locked --reinstall'
 fetch: VENV_MODE := rw
@@ -76,8 +75,7 @@ test: toolchain-check volumes
 
 check: guards lint typecheck test
 
-# podman build cannot mount a named volume, so the host path is mounted as an
-# overlay (:O): uv needs to write to its cache, and those writes are discarded.
+# build cannot mount named volume; :O overlay because uv writes cache, writes dropped
 build: toolchain-check volumes
 	$(BUILD) --target app -t $(IMAGE) --build-arg TOOLCHAIN_ID=$(TOOLCHAIN_ID) \
 		-v "$$(podman volume inspect --format '{{.Mountpoint}}' $(CACHE_VOL)):/cache:O" .
