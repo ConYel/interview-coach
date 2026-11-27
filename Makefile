@@ -54,8 +54,9 @@ toolchain: rootless
 	@podman image inspect --format 'TOOLCHAIN_ID := {{.Id}}' $(TOOLCHAIN)
 
 # --reinstall: offline build installs only from cache, fill it even if venv full
+# uv lock renames a temp file in its dir: lock in /tmp, /app stays ro
 fetch: toolchain-check volumes
-	$(DEV) sh -c 'uv lock && uv sync --locked --reinstall'
+	$(DEV) sh -c 'cp pyproject.toml uv.lock /tmp/ && uv lock --project /tmp && cat /tmp/uv.lock > uv.lock && uv sync --locked --reinstall'
 fetch: VENV_MODE := rw
 fetch: NETWORK := private
 fetch: LOCK_MOUNT := -v "$(CURDIR)/uv.lock:/app/uv.lock:rw,Z"
