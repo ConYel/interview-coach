@@ -8,7 +8,7 @@ ADD https://github.com/astral-sh/python-build-standalone/releases/download/20261
 RUN echo '2f3a1407f26d14938b592de39195e0de78de501268beac14dbc8be3b14b9c6e4  /tmp/python.tar.gz' | sha256sum -c - && mkdir -p /opt && tar -xzf /tmp/python.tar.gz -C /opt && rm /tmp/python.tar.gz
 COPY --from=certificates /etc/ssl/certs/ /etc/ssl/certs/
 COPY --from=uv /uv /usr/bin/uv
-ENV PATH=/opt/python/bin:$PATH UV_PYTHON_DOWNLOADS=never UV_NATIVE_TLS=true UV_LINK_MODE=copy
+ENV PATH=/opt/python/bin:$PATH UV_PYTHON_DOWNLOADS=never UV_SYSTEM_CERTS=true UV_LINK_MODE=copy
 ENTRYPOINT []
 WORKDIR /app
 

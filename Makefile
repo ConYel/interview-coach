@@ -4,7 +4,7 @@
 IMAGE := localhost/interview-coach
 TOOLCHAIN := $(IMAGE)-toolchain
 # local image: no registry @sha256, ID = pin
-TOOLCHAIN_ID := 1e9f693c8de119d9028571502e75304d5c3e641ad0232d12aef440f8706783b7
+TOOLCHAIN_ID := 7ab2c50e9a7954e76b500df1b3b5012c3f9631366a682f9b8a04b295a1dea6d3
 VENV_VOL := interview-coach-venv
 CACHE_VOL := interview-coach-uv-cache
 PORT := 8000
