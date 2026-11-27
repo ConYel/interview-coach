@@ -2,6 +2,5 @@
 # SPDX-License-Identifier: Apache-2.0
 from beartype.claw import beartype_package
 
-# Must run before any test module imports interview_coach, so every call made
-# by the test suite checks its argument and return types.
+# before any interview_coach import, else no type check
 beartype_package("interview_coach")

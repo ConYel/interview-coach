@@ -46,7 +46,7 @@ class FakeLLM:
 
     def questions(self, job_posting: JobPosting) -> tuple[Question, Question, Question]:
         return (
-            Question(f"Why this role: {job_posting}?"),
+            Question("Why do you want this role?"),
             Question("Which past project prepared you for this work?"),
             Question("How would you choose what to do first?"),
         )

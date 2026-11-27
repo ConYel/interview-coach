@@ -8,11 +8,13 @@ from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from interview_coach.posting_check import PostingRefused
 from interview_coach.session import JobPosting, ReportEntry, Session
 
 
 class StartSession(BaseModel):
-    job_posting: str
+    # FastAPI: empty field = missing, own 422; posting check must refuse it
+    job_posting: str = ""
 
 
 def page(title: str, content: str) -> str:
@@ -48,8 +50,16 @@ def create_app(new_session: Callable[[], Session]) -> FastAPI:
     app.get("/", response_class=HTMLResponse)(job_posting_page)
 
     @app.post("/report", response_class=HTMLResponse)
-    def report_page(form: Annotated[StartSession, Form()]) -> str:
-        report = new_session().start(JobPosting(form.job_posting))
-        return page("Report", "".join(report_entry(entry) for entry in report.entries))
+    def report_page(form: Annotated[StartSession, Form()]) -> HTMLResponse:
+        try:
+            report = new_session().start(JobPosting(form.job_posting))
+        except PostingRefused as refused:
+            return HTMLResponse(
+                page("Interview Coach", f"<p>{escape(str(refused))}</p>"),
+                status_code=422,
+            )
+        return HTMLResponse(
+            page("Report", "".join(report_entry(entry) for entry in report.entries))
+        )
 
     return app

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import NewType, Protocol, runtime_checkable
 
+from interview_coach.posting_check import check_posting
+
 JobPosting = NewType("JobPosting", str)
 Question = NewType("Question", str)
 Answer = NewType("Answer", str)
@@ -66,6 +68,7 @@ class Session:
     llm: LLM
 
     def start(self, job_posting: JobPosting) -> Report:
+        check_posting(job_posting)
         answered: list[tuple[Question, Answer]] = []
         for question in self.llm.questions(job_posting):
             self.text_to_speech.speak(question)

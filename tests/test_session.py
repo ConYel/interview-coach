@@ -6,11 +6,17 @@ import pytest
 from beartype.roar import BeartypeCallHintParamViolation
 
 from interview_coach.fakes import Calls, fake_session
+from interview_coach.posting_check import (
+    EmptyPosting,
+    PostingNotEnglish,
+    PostingRefused,
+    PostingTooShort,
+)
 from interview_coach.session import JobPosting
+from tests.postings import ENGLISH, FRENCH, first_words
 
-JOB_POSTING = JobPosting("Public library coordinator")
 QUESTIONS = (
-    "Why this role: Public library coordinator?",
+    "Why do you want this role?",
     "Which past project prepared you for this work?",
     "How would you choose what to do first?",
 )
@@ -23,7 +29,7 @@ ANSWERS = (
 
 def test_session_asks_every_question_then_scores_every_answer() -> None:
     calls: Calls = []
-    fake_session(calls).start(JOB_POSTING)
+    fake_session(calls).start(ENGLISH)
 
     assert calls == [
         ("speak", QUESTIONS[0]),
@@ -32,14 +38,14 @@ def test_session_asks_every_question_then_scores_every_answer() -> None:
         ("answer", ANSWERS[1]),
         ("speak", QUESTIONS[2]),
         ("answer", ANSWERS[2]),
-        ("score", JOB_POSTING, QUESTIONS[0], ANSWERS[0]),
-        ("score", JOB_POSTING, QUESTIONS[1], ANSWERS[1]),
-        ("score", JOB_POSTING, QUESTIONS[2], ANSWERS[2]),
+        ("score", ENGLISH, QUESTIONS[0], ANSWERS[0]),
+        ("score", ENGLISH, QUESTIONS[1], ANSWERS[1]),
+        ("score", ENGLISH, QUESTIONS[2], ANSWERS[2]),
     ]
 
 
 def test_report_shows_each_question_with_its_answer() -> None:
-    report = fake_session([]).start(JOB_POSTING)
+    report = fake_session([]).start(ENGLISH)
 
     assert [(entry.question, entry.answer) for entry in report.entries] == list(
         zip(QUESTIONS, ANSWERS, strict=True)
@@ -47,7 +53,7 @@ def test_report_shows_each_question_with_its_answer() -> None:
 
 
 def test_every_answer_has_four_rubric_marks_with_one_line_reasons() -> None:
-    report = fake_session([]).start(JOB_POSTING)
+    report = fake_session([]).start(ENGLISH)
 
     for entry in report.entries:
         assert [mark.criterion.value for mark in entry.score] == [
@@ -64,3 +70,53 @@ def test_every_answer_has_four_rubric_marks_with_one_line_reasons() -> None:
 def test_session_rejects_a_job_posting_of_the_wrong_type_in_tests() -> None:
     with pytest.raises(BeartypeCallHintParamViolation):
         fake_session([]).start(cast(JobPosting, 42))
+
+
+@pytest.mark.parametrize(
+    ("job_posting", "refusal", "message"),
+    [
+        (
+            "",
+            EmptyPosting,
+            "The job posting is empty. Paste the full text of the job posting.",
+        ),
+        (
+            " \n\t ",
+            EmptyPosting,
+            "The job posting is empty. Paste the full text of the job posting.",
+        ),
+        (
+            first_words(ENGLISH, 149),
+            PostingTooShort,
+            (
+                "The job posting is too short to be a job posting (under 150 words). "
+                "Paste the full text of the job posting."
+            ),
+        ),
+        (
+            FRENCH,
+            PostingNotEnglish,
+            (
+                "The job posting is not in English. "
+                "The coach only works with English job postings."
+            ),
+        ),
+    ],
+    ids=["empty", "only-whitespace", "149-words", "french"],
+)
+def test_refused_posting_starts_no_session(
+    job_posting: str, refusal: type[PostingRefused], message: str
+) -> None:
+    calls: Calls = []
+
+    with pytest.raises(refusal) as refused:
+        fake_session(calls).start(JobPosting(job_posting))
+
+    assert str(refused.value) == message
+    assert calls == []
+
+
+def test_posting_of_exactly_150_english_words_starts_the_session() -> None:
+    report = fake_session([]).start(first_words(ENGLISH, 150))
+
+    assert len(report.entries) == 3
