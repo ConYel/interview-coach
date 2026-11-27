@@ -9,7 +9,7 @@ requires-python = "==3.15.*"
 dependencies = ["fastapi", "pydantic>=2,<3", "python-multipart", "uvicorn"]
 
 [dependency-groups]
-dev = ["beartype", "httpx", "mypy", "pytest", "ruff"]
+dev = ["beartype", "httpx2", "mypy", "pytest", "ruff"]
 
 [tool.uv]
 package = false
@@ -17,3 +17,6 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 
 [tool.mypy]
 strict = true
+
+[tool.pytest.ini_options]
+filterwarnings = ["error"]
