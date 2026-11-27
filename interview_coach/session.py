@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol, runtime_checkable
+from typing import NewType, Protocol, runtime_checkable
+
+JobPosting = NewType("JobPosting", str)
+Question = NewType("Question", str)
+Answer = NewType("Answer", str)
 
 
 class Criterion(StrEnum):
@@ -24,25 +28,29 @@ type Score = tuple[Mark, Mark, Mark, Mark]
 
 @runtime_checkable
 class SpeechToText(Protocol):
-    def next_answer(self) -> str: ...
+    def next_answer(self) -> Answer: ...
 
 
 @runtime_checkable
 class TextToSpeech(Protocol):
-    def speak(self, question: str) -> None: ...
+    def speak(self, question: Question) -> None: ...
 
 
 @runtime_checkable
 class LLM(Protocol):
-    def questions(self, job_posting: str) -> tuple[str, str, str]: ...
+    def questions(
+        self, job_posting: JobPosting
+    ) -> tuple[Question, Question, Question]: ...
 
-    def score(self, job_posting: str, question: str, answer: str) -> Score: ...
+    def score(
+        self, job_posting: JobPosting, question: Question, answer: Answer
+    ) -> Score: ...
 
 
 @dataclass(frozen=True)
 class ReportEntry:
-    question: str
-    answer: str
+    question: Question
+    answer: Answer
     score: Score
 
 
@@ -57,11 +65,14 @@ class Session:
     text_to_speech: TextToSpeech
     llm: LLM
 
-    def start(self, job_posting: str) -> Report:
-        entries = []
+    def start(self, job_posting: JobPosting) -> Report:
+        answered: list[tuple[Question, Answer]] = []
         for question in self.llm.questions(job_posting):
             self.text_to_speech.speak(question)
-            answer = self.speech_to_text.next_answer()
+            answered.append((question, self.speech_to_text.next_answer()))
+
+        entries = []
+        for question, answer in answered:
             score = self.llm.score(job_posting, question, answer)
             entries.append(ReportEntry(question, answer, score))
         return Report(tuple(entries))

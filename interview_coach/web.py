@@ -1,5 +1,6 @@
 # Copyright 2026 Konstantinos Geles
 # SPDX-License-Identifier: Apache-2.0
+from collections.abc import Callable
 from html import escape
 from typing import Annotated
 
@@ -7,10 +8,7 @@ from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from interview_coach.fakes import fake_session
-from interview_coach.session import ReportEntry
-
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+from interview_coach.session import JobPosting, ReportEntry, Session
 
 
 class StartSession(BaseModel):
@@ -21,11 +19,9 @@ def page(title: str, content: str) -> str:
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title><main><h1>{title}</h1>
-<p>Demo with invented answers and scores. No microphone or external services.</p>
 {content}</main></html>"""
 
 
-@app.get("/", response_class=HTMLResponse)
 def job_posting_page() -> str:
     return page(
         "Interview Coach",
@@ -47,7 +43,13 @@ def report_entry(entry: ReportEntry) -> str:
     )
 
 
-@app.post("/report", response_class=HTMLResponse)
-def report_page(form: Annotated[StartSession, Form()]) -> str:
-    report = fake_session().start(form.job_posting)
-    return page("Report", "".join(report_entry(entry) for entry in report.entries))
+def create_app(new_session: Callable[[], Session]) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.get("/", response_class=HTMLResponse)(job_posting_page)
+
+    @app.post("/report", response_class=HTMLResponse)
+    def report_page(form: Annotated[StartSession, Form()]) -> str:
+        report = new_session().start(JobPosting(form.job_posting))
+        return page("Report", "".join(report_entry(entry) for entry in report.entries))
+
+    return app

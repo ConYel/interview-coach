@@ -18,20 +18,25 @@ FROM ${TOOLCHAIN_ID} AS dependencies
 COPY pyproject.toml uv.lock ./
 RUN UV_CACHE_DIR=/cache uv sync --locked --offline --no-dev --no-install-project
 
-# python3.15 is statically linked, so libpython and the build/GUI files are unused at runtime.
-FROM ${TOOLCHAIN_ID} AS runtime
-RUN cd /opt/python && rm -r include share \
-    lib/libpython3.15.so lib/libpython3.15.so.1.0 lib/libpython3.so lib/libtcl9.0.so lib/libtcl9tk9.0.so \
-    lib/itcl4.3.8 lib/pkgconfig lib/tcl9 lib/tcl9.0 lib/thread3.0.6 lib/tk9.0 \
-    bin/pip bin/pip3 bin/pip3.15 bin/idle3 bin/idle3.15 bin/pydoc3 bin/pydoc3.15 bin/python3-config bin/python3.15-config \
-    lib/python3.15/ensurepip lib/python3.15/idlelib lib/python3.15/tkinter lib/python3.15/turtledemo lib/python3.15/site-packages \
-    lib/python3.15/lib-dynload/_tkinter.cpython-315-x86_64-linux-musl.so
+FROM dependencies AS runtime
+WORKDIR /opt/python/lib/python3.15
+RUN rm -r ensurepip idlelib tkinter turtledemo site-packages config-* lib-dynload/_tkinter*.so && \
+    mv lib-dynload /opt/python/lib-dynload && mkdir lib-dynload && \
+    find . -type d -name __pycache__ -prune -exec rm -r {} + && \
+    find . -exec touch -t 198001010000 {} + && \
+    PYTHONDONTWRITEBYTECODE=1 python3.15 -m zipfile -c ../python315.zip *
 
+# CPython searches python315.zip natively. Fixed ZIP timestamps make repacking deterministic.
 FROM scratch AS app
 COPY --from=runtime /lib/ld-musl-x86_64.so.1 /lib/ld-musl-x86_64.so.1
-COPY --from=runtime /opt/python/ /opt/python/
+# uv's venv points to python3, not the versioned interpreter filename.
+COPY --from=runtime /opt/python/bin/python3.15 /opt/python/bin/python3
+COPY --from=runtime /opt/python/lib/python315.zip /opt/python/lib/python315.zip
+COPY --from=runtime /opt/python/lib-dynload/ /opt/python/lib/python3.15/lib-dynload/
+COPY --from=runtime /etc/ssl/certs/ /etc/ssl/certs/
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY --from=dependencies /app/.venv/ /app/.venv/
 WORKDIR /app
 COPY interview_coach/ interview_coach/
 USER 65534:65534
-ENTRYPOINT ["/app/.venv/bin/python", "-m", "uvicorn", "interview_coach.web:app", "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["/app/.venv/bin/python", "-m", "uvicorn", "interview_coach.demo:app", "--host", "0.0.0.0", "--port", "8000"]

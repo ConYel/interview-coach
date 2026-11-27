@@ -12,7 +12,7 @@ ROOTLESS = $(shell podman info --format '{{.Host.Security.Rootless}}')
 SOURCE_MODE := ro
 VENV_MODE := ro
 NETWORK := none
-BUILD = podman build --timestamp 1 --pull=never $(BUILD_CACHE)
+BUILD = podman build --timestamp 1 --pull=never --network=none $(BUILD_CACHE)
 
 SAFE = podman run --rm --init --pull=never --network=$(NETWORK) \
 	--read-only --cap-drop=all --security-opt=no-new-privileges \
@@ -27,7 +27,7 @@ DEV = $(SAFE) --name interview-coach-$@ --userns=keep-id \
 help:
 	@printf '%s\n' \
 		'make toolchain   # build Python + uv image (no code, no deps), then pin TOOLCHAIN_ID' \
-		'make fetch       # only online step: update uv.lock if pyproject changed, fill venv volume' \
+		'make fetch       # only online dev step: update uv.lock, fill venv volume' \
 		'make check       # offline lint, format check, typecheck, test' \
 		'make format      # offline, rewrites source' \
 		'make build run   # shipped runtime image' \
@@ -66,8 +66,7 @@ format: toolchain-check volumes
 format: SOURCE_MODE := rw
 
 lint: toolchain-check volumes
-	$(DEV) ruff check --no-cache .
-	$(DEV) ruff format --no-cache --check .
+	$(DEV) sh -c 'ruff check --no-cache . && ruff format --no-cache --check .'
 
 typecheck: toolchain-check volumes
 	$(DEV) mypy --strict --cache-dir=/tmp/mypy interview_coach tests
@@ -80,11 +79,12 @@ check: guards lint typecheck test
 # podman build cannot mount a named volume, so the host path is mounted as an
 # overlay (:O): uv needs to write to its cache, and those writes are discarded.
 build: toolchain-check volumes
-	$(BUILD) --network=none --target app -t $(IMAGE) --build-arg TOOLCHAIN_ID=$(TOOLCHAIN_ID) \
+	$(BUILD) --target app -t $(IMAGE) --build-arg TOOLCHAIN_ID=$(TOOLCHAIN_ID) \
 		-v "$$(podman volume inspect --format '{{.Mountpoint}}' $(CACHE_VOL)):/cache:O" .
 
-run: inputs build
+run: inputs toolchain-check
 	$(SAFE) --name interview-coach-run -p 127.0.0.1:$(PORT):8000 $(IMAGE)
+run: NETWORK := private
 
 guards:
 	@! $(MAKE) --no-print-directory rootless ROOTLESS=false 2>/dev/null
