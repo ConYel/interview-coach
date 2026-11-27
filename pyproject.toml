@@ -9,7 +9,7 @@ requires-python = "==3.15.*"
 dependencies = ["fastapi", "pydantic>=2,<3", "python-multipart", "uvicorn"]
 
 [dependency-groups]
-dev = ["beartype", "mypy", "pytest", "ruff"]
+dev = ["beartype", "httpx", "mypy", "pytest", "ruff"]
 
 [tool.uv]
 package = false
