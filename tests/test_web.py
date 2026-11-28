@@ -1,10 +1,20 @@
 # Copyright 2026 Konstantinos Geles
 # SPDX-License-Identifier: Apache-2.0
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
-from interview_coach.fakes import fake_session
+from interview_coach.fakes import (
+    FakeLLM,
+    FakeSpeechToText,
+    FakeTextToSpeech,
+    fake_session,
+)
+from interview_coach.session import Session
 from interview_coach.web import create_app
 from tests.postings import ENGLISH
+from tests.scripted_llm import ScriptedFollowUpLLM, ScriptedScoreLLM
 
 
 def test_posting_without_job_posting_field_shows_the_empty_posting_message() -> None:
@@ -37,3 +47,100 @@ def test_report_page_shows_each_score_under_its_own_answer() -> None:
         )
         < page.index("Which past project prepared you for this work?")
     )
+
+
+def test_report_page_shows_every_failed_question_and_its_error() -> None:
+    def new_session() -> Session:
+        calls: list[tuple[str, ...]] = []
+        llm = FakeLLM(calls, questions_replies=("Not JSON.", "Still not JSON."))
+        return Session(FakeSpeechToText(calls), FakeTextToSpeech(calls), llm)
+
+    response = TestClient(create_app(new_session)).post(
+        "/report", data={"job_posting": ENGLISH}
+    )
+
+    assert response.status_code == 200
+    assert response.text.count("Question failed: reply is not JSON") == 3
+    assert "/5" not in response.text
+    assert "I enjoy coordinating public projects." not in response.text
+
+
+def _session_whose_first_follow_up_fails() -> Session:
+    calls: list[tuple[str, ...]] = []
+    llm = ScriptedFollowUpLLM(
+        calls,
+        (
+            "Good answer! Tell me more.",
+            "Tell me more about that project.",
+            json.dumps({"follow_up": "Can you give an example?"}),
+            json.dumps({"follow_up": "Can you give an example?"}),
+        ),
+    )
+    return Session(FakeSpeechToText(calls), FakeTextToSpeech(calls), llm)
+
+
+def test_report_page_shows_a_failed_follow_up_and_its_error_under_its_question() -> (
+    None
+):
+    client = TestClient(create_app(_session_whose_first_follow_up_fails))
+
+    page = client.post("/report", data={"job_posting": ENGLISH}).text
+
+    assert (
+        page.index("Why do you want this role?")
+        < page.index("Relevant: I enjoy coordinating public projects.")
+        < page.index("Follow-up failed: reply is not JSON")
+        < page.index("Which past project prepared you for this work?")
+    )
+
+
+@pytest.mark.parametrize(
+    ("malformed", "message"),
+    [
+        (
+            '{"marks":[{"criterion":"Structure","value":7,"reason":"Clear."}]}',
+            "Score failed: score out of range",
+        ),
+        (
+            '{"marks":[{"criterion":"Structure","value":4}]}',
+            "Score failed: missing field: reason",
+        ),
+    ],
+    ids=["out-of-range", "missing-reason"],
+)
+def test_report_page_shows_score_error_without_invented_marks(
+    malformed: str, message: str
+) -> None:
+    valid = json.dumps(
+        {
+            "marks": [
+                {
+                    "criterion": "Relevance to the job posting",
+                    "value": 3,
+                    "reason": "Fits.",
+                },
+                {"criterion": "Structure", "value": 4, "reason": "Clear."},
+                {"criterion": "Concrete example", "value": 2, "reason": "Thin."},
+                {"criterion": "Length", "value": 3, "reason": "Short."},
+            ]
+        }
+    )
+
+    def new_session() -> Session:
+        calls: list[tuple[str, ...]] = []
+        llm = ScriptedScoreLLM(calls, (malformed, malformed, *[valid] * 5))
+        return Session(FakeSpeechToText(calls), FakeTextToSpeech(calls), llm)
+
+    response = TestClient(create_app(new_session)).post(
+        "/report", data={"job_posting": ENGLISH}
+    )
+
+    assert response.status_code == 200
+    page = response.text
+    assert (
+        page.index("I enjoy coordinating public projects.")
+        < page.index(message)
+        < page.index("<h3>")
+    )
+    assert "/5" not in page[: page.index("<h3>")]
+    assert page.count("/5") == 20

@@ -1,8 +1,11 @@
 # Copyright 2026 Konstantinos Geles
 # SPDX-License-Identifier: Apache-2.0
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import NewType, Protocol, runtime_checkable
+
+from pydantic import BaseModel, Field, ValidationError
 
 from interview_coach.posting_check import _check_posting
 
@@ -18,14 +21,69 @@ class Criterion(StrEnum):
     LENGTH = "Length"
 
 
-@dataclass(frozen=True)
-class Mark:
+class Mark(BaseModel, frozen=True):
     criterion: Criterion
-    value: int
+    value: int = Field(ge=1, le=5, strict=True)
     reason: str
 
 
 type Score = tuple[Mark, Mark, Mark, Mark]
+
+QUESTIONS_PER_SESSION = 3
+
+
+class ItemKind(StrEnum):
+    QUESTION = "question"
+    FOLLOW_UP = "follow-up"
+    SCORE = "score"
+
+
+class ReplyError(StrEnum):
+    NOT_JSON = "reply is not JSON"
+    WRONG_SHAPE = "reply has the wrong shape"
+    OUT_OF_RANGE = "score out of range"
+    MISSING_FIELD = "missing field"
+
+
+class _ValidationIssue(StrEnum):
+    NOT_JSON = "json_invalid"
+    MISSING = "missing"
+    BELOW_MINIMUM = "greater_than_equal"
+    ABOVE_MAXIMUM = "less_than_equal"
+
+
+_REPLY_ERRORS = {
+    _ValidationIssue.NOT_JSON: ReplyError.NOT_JSON,
+    _ValidationIssue.MISSING: ReplyError.MISSING_FIELD,
+    _ValidationIssue.BELOW_MINIMUM: ReplyError.OUT_OF_RANGE,
+    _ValidationIssue.ABOVE_MAXIMUM: ReplyError.OUT_OF_RANGE,
+}
+
+
+@dataclass(frozen=True)
+class FailedItem:
+    kind: ItemKind
+    error: ReplyError
+    field: str = ""
+
+    @property
+    def message(self) -> str:
+        if self.error is ReplyError.MISSING_FIELD:
+            return f"{self.error.value}: {self.field}"
+        return self.error.value
+
+
+def _reply_error(invalid: ValidationError, kind: ItemKind) -> FailedItem:
+    detail = invalid.errors()[0]
+    try:
+        issue = _ValidationIssue(detail["type"])
+    except ValueError:
+        return FailedItem(kind, ReplyError.WRONG_SHAPE)
+    location = detail["loc"][-1] if detail["loc"] else None
+    if issue is _ValidationIssue.MISSING and not isinstance(location, str):
+        return FailedItem(kind, ReplyError.WRONG_SHAPE)
+    field = str(location) if location is not None else ""
+    return FailedItem(kind, _REPLY_ERRORS[issue], field)
 
 
 @runtime_checkable
@@ -40,43 +98,68 @@ class TextToSpeech(Protocol):
 
 @runtime_checkable
 class LLM(Protocol):
-    def questions(
-        self, job_posting: JobPosting
-    ) -> tuple[Question, Question, Question]: ...
+    def questions(self, job_posting: JobPosting) -> str: ...
 
     def follow_up(
         self, job_posting: JobPosting, question: Question, answer: Answer
-    ) -> Question: ...
+    ) -> str: ...
 
     def score(
         self, job_posting: JobPosting, question: Question, answer: Answer
-    ) -> Score: ...
+    ) -> str: ...
 
 
 @dataclass(frozen=True)
 class ExchangeRound:
     question: Question
     answer: Answer
-    score: Score
+    score: Score | FailedItem
 
 
 @dataclass(frozen=True)
 class ReportEntry:
     main: ExchangeRound
-    follow_up: ExchangeRound
+    follow_up: ExchangeRound | FailedItem
 
 
 @dataclass(frozen=True)
 class Report:
     entries: tuple[ReportEntry, ...]
+    failed: tuple[FailedItem, ...]
 
 
 @dataclass(frozen=True)
 class AnsweredQuestion:
     question: Question
     answer: Answer
+    follow_up: tuple[Question, Answer] | FailedItem
+
+
+class _QuestionsReply(BaseModel, frozen=True):
+    questions: tuple[Question, Question, Question]
+
+
+class _FollowUpReply(BaseModel, frozen=True):
     follow_up: Question
-    follow_up_answer: Answer
+
+
+class _ScoreReply(BaseModel, frozen=True):
+    marks: Score
+
+
+ATTEMPTS = 2
+
+
+def _parsed[Reply: BaseModel](
+    reply_model: type[Reply], ask_llm: Callable[[], str], kind: ItemKind
+) -> Reply | FailedItem:
+    error = FailedItem(kind, ReplyError.NOT_JSON)
+    for _ in range(ATTEMPTS):
+        try:
+            return reply_model.model_validate_json(ask_llm())
+        except ValidationError as invalid:
+            error = _reply_error(invalid, kind)
+    return error
 
 
 @dataclass(frozen=True)
@@ -87,23 +170,45 @@ class Session:
 
     def start(self, job_posting: JobPosting) -> Report:
         _check_posting(job_posting)
+        questions = self._questions(job_posting)
+        if isinstance(questions, FailedItem):
+            return Report(
+                (),
+                tuple(questions for _ in range(QUESTIONS_PER_SESSION)),
+            )
         answered_questions = [
-            self._answered_question(job_posting, question)
-            for question in self.llm.questions(job_posting)
+            self._answered_question(job_posting, question) for question in questions
         ]
         return Report(
             tuple(
                 self._report_entry(job_posting, answered_question)
                 for answered_question in answered_questions
-            )
+            ),
+            (),
         )
+
+    def _questions(self, job_posting: JobPosting) -> tuple[Question, ...] | FailedItem:
+        reply = _parsed(
+            _QuestionsReply, lambda: self.llm.questions(job_posting), ItemKind.QUESTION
+        )
+        if isinstance(reply, FailedItem):
+            return reply
+        return reply.questions
 
     def _answered_question(
         self, job_posting: JobPosting, question: Question
     ) -> AnsweredQuestion:
         answer = self._ask(question)
-        follow_up = self.llm.follow_up(job_posting, question, answer)
-        return AnsweredQuestion(question, answer, follow_up, self._ask(follow_up))
+        reply = _parsed(
+            _FollowUpReply,
+            lambda: self.llm.follow_up(job_posting, question, answer),
+            ItemKind.FOLLOW_UP,
+        )
+        if isinstance(reply, FailedItem):
+            return AnsweredQuestion(question, answer, reply)
+        return AnsweredQuestion(
+            question, answer, (reply.follow_up, self._ask(reply.follow_up))
+        )
 
     def _ask(self, question: Question) -> Answer:
         self.text_to_speech.speak(question)
@@ -112,19 +217,23 @@ class Session:
     def _report_entry(
         self, job_posting: JobPosting, answered_question: AnsweredQuestion
     ) -> ReportEntry:
+        main = self._scored_round(
+            job_posting, answered_question.question, answered_question.answer
+        )
+        if isinstance(answered_question.follow_up, FailedItem):
+            return ReportEntry(main, answered_question.follow_up)
         return ReportEntry(
-            self._scored_round(
-                job_posting, answered_question.question, answered_question.answer
-            ),
-            self._scored_round(
-                job_posting,
-                answered_question.follow_up,
-                answered_question.follow_up_answer,
-            ),
+            main, self._scored_round(job_posting, *answered_question.follow_up)
         )
 
     def _scored_round(
         self, job_posting: JobPosting, question: Question, answer: Answer
     ) -> ExchangeRound:
-        score = self.llm.score(job_posting, question, answer)
-        return ExchangeRound(question, answer, score)
+        reply = _parsed(
+            _ScoreReply,
+            lambda: self.llm.score(job_posting, question, answer),
+            ItemKind.SCORE,
+        )
+        if isinstance(reply, FailedItem):
+            return ExchangeRound(question, answer, reply)
+        return ExchangeRound(question, answer, reply.marks)

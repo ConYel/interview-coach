@@ -47,3 +47,7 @@ _Avoid_: grade, rating
 **Report**:
 The page shown in the browser at the end of a session with every question, answer and score.
 _Avoid_: summary, feedback
+
+**Failed item**:
+A question, follow-up or score whose LLM output remains malformed after one retry. The report shows its named error instead of an invented result. A failed question is not asked; a failed follow-up stays under its main question; a failed score stays with its answer.
+_Avoid_: fallback, fake score

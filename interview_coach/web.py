@@ -9,7 +9,14 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from interview_coach.posting_check import PostingRefused
-from interview_coach.session import ExchangeRound, JobPosting, ReportEntry, Session
+from interview_coach.session import (
+    ExchangeRound,
+    FailedItem,
+    JobPosting,
+    ReportEntry,
+    Score,
+    Session,
+)
 
 
 class StartSession(BaseModel):
@@ -34,23 +41,39 @@ def _job_posting_page() -> str:
     )
 
 
+def _score_html(score: Score | FailedItem) -> str:
+    if isinstance(score, FailedItem):
+        return _failed_item_html(score)
+    marks = "".join(
+        f"<dt>{mark.criterion.value}: {mark.value}/5</dt><dd>{escape(mark.reason)}</dd>"
+        for mark in score
+    )
+    return f"<dl>{marks}</dl>"
+
+
 def _exchange_round_html(
     heading: Literal["h2", "h3"], exchange_round: ExchangeRound
 ) -> str:
-    marks = "".join(
-        f"<dt>{mark.criterion.value}: {mark.value}/5</dt><dd>{escape(mark.reason)}</dd>"
-        for mark in exchange_round.score
-    )
     return (
         f"<{heading}>{escape(exchange_round.question)}</{heading}>"
-        f"<p>{escape(exchange_round.answer)}</p><dl>{marks}</dl>"
+        f"<p>{escape(exchange_round.answer)}</p>{_score_html(exchange_round.score)}"
     )
+
+
+def _failed_item_html(failed: FailedItem) -> str:
+    return f"<p>{failed.kind.value.capitalize()} failed: {escape(failed.message)}</p>"
+
+
+def _follow_up_html(follow_up: ExchangeRound | FailedItem) -> str:
+    if isinstance(follow_up, FailedItem):
+        return _failed_item_html(follow_up)
+    return _exchange_round_html("h3", follow_up)
 
 
 def _report_entry_html(entry: ReportEntry) -> str:
     return (
         f"<section>{_exchange_round_html('h2', entry.main)}"
-        f"{_exchange_round_html('h3', entry.follow_up)}</section>"
+        f"{_follow_up_html(entry.follow_up)}</section>"
     )
 
 
@@ -69,7 +92,9 @@ def create_app(new_session: Callable[[], Session]) -> FastAPI:
             )
         return HTMLResponse(
             _page(
-                "Report", "".join(_report_entry_html(entry) for entry in report.entries)
+                "Report",
+                "".join(_report_entry_html(entry) for entry in report.entries)
+                + "".join(_failed_item_html(failed) for failed in report.failed),
             )
         )
 
