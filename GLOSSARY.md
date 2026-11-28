@@ -51,3 +51,7 @@ _Avoid_: summary, feedback
 **Failed item**:
 A question, follow-up or score whose LLM output remains malformed after one retry. The report shows its named error instead of an invented result. A failed question is not asked; a failed follow-up stays under its main question; a failed score stays with its answer.
 _Avoid_: fallback, fake score
+
+**Adapter failure**:
+Speech to text, text to speech or the LLM gave no reply, timed out or returned an HTTP error. The session stops at once with no retry, and the page names the failed adapter. No report is shown, so no score is shown either.
+_Avoid_: outage, crash, service error

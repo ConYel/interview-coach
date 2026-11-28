@@ -93,6 +93,18 @@ def _reply_error(invalid: ValidationError, kind: ItemKind) -> FailedItem:
     return FailedItem(kind, _REPLY_ERRORS[issue], field)
 
 
+class Adapter(StrEnum):
+    SPEECH_TO_TEXT = "Speech to text"
+    TEXT_TO_SPEECH = "Text to speech"
+    LLM = "LLM"
+
+
+class AdapterFailed(Exception):
+    def __init__(self, adapter: Adapter) -> None:
+        super().__init__(f"{adapter.value} failed")
+        self.adapter = adapter
+
+
 @runtime_checkable
 class SpeechToText(Protocol):
     def next_answer(self) -> Answer: ...

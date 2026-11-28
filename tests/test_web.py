@@ -1,6 +1,7 @@
 # Copyright 2026 Konstantinos Geles
 # SPDX-License-Identifier: Apache-2.0
 import json
+from collections.abc import Callable
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +14,11 @@ from interview_coach.fakes import (
 )
 from interview_coach.session import Session
 from interview_coach.web import create_app
+from tests.failing_adapters import (
+    FailingSpeechToText,
+    FailingTextToSpeech,
+    ScoreFailingLLM,
+)
 from tests.postings import ENGLISH
 from tests.scripted_llm import ScriptedFollowUpLLM, ScriptedScoreLLM
 
@@ -144,3 +150,41 @@ def test_report_page_shows_score_error_without_invented_marks(
     )
     assert "/5" not in page[: page.index("<h3>")]
     assert page.count("/5") == 20
+
+
+def _speech_to_text_fails() -> Session:
+    calls: list[tuple[str, ...]] = []
+    return Session(FailingSpeechToText(calls), FakeTextToSpeech(calls), FakeLLM(calls))
+
+
+def _text_to_speech_fails() -> Session:
+    calls: list[tuple[str, ...]] = []
+    return Session(FakeSpeechToText(calls), FailingTextToSpeech(calls), FakeLLM(calls))
+
+
+def _llm_fails_on_a_score() -> Session:
+    calls: list[tuple[str, ...]] = []
+    return Session(
+        FakeSpeechToText(calls), FakeTextToSpeech(calls), ScoreFailingLLM(calls)
+    )
+
+
+@pytest.mark.parametrize(
+    ("new_session", "message"),
+    [
+        (_speech_to_text_fails, "Speech to text failed"),
+        (_text_to_speech_fails, "Text to speech failed"),
+        (_llm_fails_on_a_score, "LLM failed"),
+    ],
+    ids=["speech-to-text", "text-to-speech", "llm"],
+)
+def test_report_page_names_the_failed_adapter_and_shows_no_score(
+    new_session: Callable[[], Session], message: str
+) -> None:
+    response = TestClient(create_app(new_session)).post(
+        "/report", data={"job_posting": ENGLISH}
+    )
+
+    assert response.status_code == 502
+    assert message in response.text
+    assert "/5" not in response.text

@@ -20,12 +20,20 @@ from interview_coach.posting_check import (
     PostingTooShort,
 )
 from interview_coach.session import (
+    Adapter,
+    AdapterFailed,
     ExchangeRound,
     FailedItem,
     JobPosting,
     ReportEntry,
     Score,
     Session,
+)
+from tests.failing_adapters import (
+    FailingSpeechToText,
+    FailingTextToSpeech,
+    QuestionsFailingLLM,
+    ScoreFailingLLM,
 )
 from tests.postings import ENGLISH, FRENCH, first_words
 from tests.scripted_llm import ScriptedFollowUpLLM, ScriptedScoreLLM
@@ -612,3 +620,56 @@ def test_score_malformed_twice_is_named_and_no_score_invented(
     for entry in report.entries[1:]:
         _successful_score(entry.main)
         _successful_score(_answered_follow_up(entry))
+
+
+def test_llm_failing_on_questions_stops_the_session_naming_the_llm() -> None:
+    calls: Calls = []
+    session = Session(
+        FakeSpeechToText(calls), FakeTextToSpeech(calls), QuestionsFailingLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.LLM
+    assert calls == [("questions", ENGLISH)]
+
+
+def test_speech_to_text_failing_stops_the_session_naming_it() -> None:
+    calls: Calls = []
+    session = Session(
+        FailingSpeechToText(calls), FakeTextToSpeech(calls), FakeLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.SPEECH_TO_TEXT
+    assert calls == [("questions", ENGLISH), ("speak", QUESTIONS[0]), ("answer",)]
+
+
+def test_text_to_speech_failing_stops_the_session_naming_it() -> None:
+    calls: Calls = []
+    session = Session(
+        FakeSpeechToText(calls), FailingTextToSpeech(calls), FakeLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.TEXT_TO_SPEECH
+    assert calls == [("questions", ENGLISH), ("speak", QUESTIONS[0])]
+
+
+def test_llm_failing_on_a_score_stops_the_session_with_no_report() -> None:
+    calls: Calls = []
+    session = Session(
+        FakeSpeechToText(calls), FakeTextToSpeech(calls), ScoreFailingLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.LLM
+    assert calls[-1] == ("score", ENGLISH, QUESTIONS[0], ANSWERS[0])
+    assert [call[0] for call in calls].count("score") == 1

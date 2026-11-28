@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from interview_coach.posting_check import PostingRefused
 from interview_coach.session import (
+    AdapterFailed,
     ExchangeRound,
     FailedItem,
     JobPosting,
@@ -89,6 +90,11 @@ def create_app(new_session: Callable[[], Session]) -> FastAPI:
             return HTMLResponse(
                 _page("Interview Coach", f"<p>{escape(str(refused))}</p>"),
                 status_code=422,
+            )
+        except AdapterFailed as failed:
+            return HTMLResponse(
+                _page("Interview Coach", f"<p>{escape(str(failed))}</p>"),
+                status_code=502,
             )
         return HTMLResponse(
             _page(
