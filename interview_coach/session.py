@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import NewType, Protocol, runtime_checkable
 
-from interview_coach.posting_check import check_posting
+from interview_coach.posting_check import _check_posting
 
 JobPosting = NewType("JobPosting", str)
 Question = NewType("Question", str)
@@ -86,7 +86,7 @@ class Session:
     llm: LLM
 
     def start(self, job_posting: JobPosting) -> Report:
-        check_posting(job_posting)
+        _check_posting(job_posting)
         answered_questions = [
             self._answered_question(job_posting, question)
             for question in self.llm.questions(job_posting)

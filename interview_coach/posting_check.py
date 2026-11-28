@@ -68,7 +68,7 @@ class PostingNotEnglish(PostingRefused):
         )
 
 
-def check_posting(job_posting: str) -> None:
+def _check_posting(job_posting: str) -> None:
     words = job_posting.lower().split()
     if not words:
         raise EmptyPosting
