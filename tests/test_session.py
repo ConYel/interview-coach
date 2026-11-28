@@ -154,12 +154,24 @@ def test_report_puts_each_score_with_its_own_answer() -> None:
     ]
 
 
-def test_malformed_questions_are_asked_for_once_more_then_the_session_runs() -> None:
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "Sure! Here are three questions for this role.",
+        json.dumps({"questions": ["", *QUESTIONS[1:]]}),
+        json.dumps({"questions": [QUESTIONS[0], " \t ", QUESTIONS[2]]}),
+        json.dumps({"questions": [*QUESTIONS[:2], "\u2003\u00a0"]}),
+    ],
+    ids=["not-json", "empty", "ascii-blank", "unicode-blank"],
+)
+def test_malformed_questions_are_asked_for_once_more_then_the_session_runs(
+    malformed: str,
+) -> None:
     calls: Calls = []
     llm = FakeLLM(
         calls,
         questions_replies=(
-            "Sure! Here are three questions for this role.",
+            malformed,
             json.dumps({"questions": QUESTIONS}),
         ),
     )
@@ -213,6 +225,15 @@ def test_questions_malformed_twice_are_each_marked_failed_and_none_asked() -> No
         ),
         ("{}", "missing field: questions"),
         ("[]", "reply has the wrong shape"),
+        (json.dumps({"questions": ["", *QUESTIONS[1:]]}), "reply has the wrong shape"),
+        (
+            json.dumps({"questions": [QUESTIONS[0], " \t ", QUESTIONS[2]]}),
+            "reply has the wrong shape",
+        ),
+        (
+            json.dumps({"questions": [*QUESTIONS[:2], "\u2003\u00a0"]}),
+            "reply has the wrong shape",
+        ),
     ],
     ids=[
         "two-questions",
@@ -220,6 +241,9 @@ def test_questions_malformed_twice_are_each_marked_failed_and_none_asked() -> No
         "not-text",
         "missing-questions",
         "not-object",
+        "empty-question",
+        "ascii-blank-question",
+        "unicode-blank-question",
     ],
 )
 def test_malformed_questions_are_named_and_never_asked(
@@ -243,8 +267,18 @@ def test_malformed_questions_are_named_and_never_asked(
         ("Tell me more.", "reply is not JSON"),
         ("{}", "missing field: follow_up"),
         ('{"follow_up":42}', "reply has the wrong shape"),
+        (json.dumps({"follow_up": ""}), "reply has the wrong shape"),
+        (json.dumps({"follow_up": " \t "}), "reply has the wrong shape"),
+        (json.dumps({"follow_up": "\u2003\u00a0"}), "reply has the wrong shape"),
     ],
-    ids=["not-json", "missing-follow-up", "not-text"],
+    ids=[
+        "not-json",
+        "missing-follow-up",
+        "not-text",
+        "empty-follow-up",
+        "ascii-blank-follow-up",
+        "unicode-blank-follow-up",
+    ],
 )
 def test_follow_up_malformed_twice_is_skipped_and_the_next_question_asked(
     malformed: str, message: str
@@ -288,12 +322,24 @@ def test_follow_up_malformed_twice_is_skipped_and_the_next_question_asked(
     ]
 
 
-def test_malformed_follow_up_is_retried_once_then_the_session_runs() -> None:
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "Tell me more.",
+        json.dumps({"follow_up": ""}),
+        json.dumps({"follow_up": " \t "}),
+        json.dumps({"follow_up": "\u2003\u00a0"}),
+    ],
+    ids=["not-json", "empty", "ascii-blank", "unicode-blank"],
+)
+def test_malformed_follow_up_is_retried_once_then_the_session_runs(
+    malformed: str,
+) -> None:
     calls: Calls = []
     llm = ScriptedFollowUpLLM(
         calls,
         (
-            "Tell me more.",
+            malformed,
             json.dumps({"follow_up": FOLLOW_UPS[0]}),
             json.dumps({"follow_up": FOLLOW_UPS[1]}),
             json.dumps({"follow_up": FOLLOW_UPS[2]}),
@@ -396,11 +442,32 @@ def _score_reply(value: int, reason: str | None) -> str:
     )
 
 
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "Not JSON.",
+        _score_reply(4, "Clear.").replace('"Structure"', '"Length"'),
+        _score_reply(4, ""),
+        _score_reply(4, " \t "),
+        _score_reply(4, "\u2003\u00a0"),
+        _score_reply(4, "Clear.\nMore."),
+    ],
+    ids=[
+        "not-json",
+        "duplicate-criterion",
+        "empty-reason",
+        "ascii-blank-reason",
+        "unicode-blank-reason",
+        "multiline-reason",
+    ],
+)
 @pytest.mark.parametrize("value", [1, 5], ids=["minimum", "maximum"])
-def test_malformed_score_is_retried_once_then_the_session_runs(value: int) -> None:
+def test_malformed_score_is_retried_once_then_the_session_runs(
+    value: int, malformed: str
+) -> None:
     calls: Calls = []
     valid = _score_reply(value, "Clear.")
-    llm = ScriptedScoreLLM(calls, ("Not JSON.", *[valid] * 6))
+    llm = ScriptedScoreLLM(calls, (malformed, *[valid] * 6))
 
     report = Session(FakeSpeechToText(calls), FakeTextToSpeech(calls), llm).start(
         ENGLISH
@@ -432,8 +499,40 @@ def test_malformed_score_is_retried_once_then_the_session_runs(value: int) -> No
     ("malformed", "message"),
     [
         (_score_reply(7, "Clear."), "score out of range"),
+        (
+            _score_reply(4, "Clear.").replace('"Structure"', '"Length"'),
+            "reply has the wrong shape",
+        ),
         (_score_reply(0, "Clear."), "score out of range"),
         (_score_reply(4, None), "missing field: reason"),
+        (
+            _score_reply(4, "Clear.").replace('"criterion": "Structure", ', ""),
+            "missing field: criterion",
+        ),
+        (
+            _score_reply(4, "Clear.").replace('"value": 4, ', ""),
+            "missing field: value",
+        ),
+        (
+            json.dumps(
+                {
+                    "marks": [
+                        *json.loads(_score_reply(4, "Clear."))["marks"],
+                        {"criterion": "Structure", "value": 4, "reason": "Clear."},
+                    ]
+                }
+            ),
+            "reply has the wrong shape",
+        ),
+        (_score_reply(4, ""), "reply has the wrong shape"),
+        (_score_reply(4, " \t "), "reply has the wrong shape"),
+        (_score_reply(4, "\u2003\u00a0"), "reply has the wrong shape"),
+        (_score_reply(4, "Clear.\nMore."), "reply has the wrong shape"),
+        (_score_reply(4, "Clear.\rMore."), "reply has the wrong shape"),
+        (_score_reply(4, "Clear.\r\nMore."), "reply has the wrong shape"),
+        (_score_reply(4, "Clear.\n"), "reply has the wrong shape"),
+        (_score_reply(4, "Clear.\u2028More."), "reply has the wrong shape"),
+        (_score_reply(4, "Clear.\u2029More."), "reply has the wrong shape"),
         (
             _score_reply(4, "Clear.").replace('"value": 4', '"value": true'),
             "reply has the wrong shape",
@@ -460,8 +559,21 @@ def test_malformed_score_is_retried_once_then_the_session_runs(value: int) -> No
     ],
     ids=[
         "above-maximum",
+        "duplicate-criterion",
         "below-minimum",
         "missing-reason",
+        "missing-criterion",
+        "missing-value",
+        "five-valid-marks",
+        "empty-reason",
+        "ascii-blank-reason",
+        "unicode-blank-reason",
+        "lf-reason",
+        "cr-reason",
+        "crlf-reason",
+        "trailing-newline-reason",
+        "unicode-line-separator-reason",
+        "unicode-paragraph-separator-reason",
         "boolean-mark",
         "fractional-mark",
         "string-mark",

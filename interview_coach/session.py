@@ -3,9 +3,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NewType, Protocol, runtime_checkable
+from typing import Annotated, NewType, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
 from interview_coach.posting_check import _check_posting
 
@@ -25,6 +25,13 @@ class Mark(BaseModel, frozen=True):
     criterion: Criterion
     value: int = Field(ge=1, le=5, strict=True)
     reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _one_line_reason(cls, reason: str) -> str:
+        if not reason.strip() or reason.splitlines() != [reason]:
+            raise ValueError("Reason must be nonblank and single-line")
+        return reason
 
 
 type Score = tuple[Mark, Mark, Mark, Mark]
@@ -135,16 +142,32 @@ class AnsweredQuestion:
     follow_up: tuple[Question, Answer] | FailedItem
 
 
+def _nonblank_question(question: Question) -> Question:
+    if not question.strip():
+        raise ValueError("Question must not be blank")
+    return question
+
+
+type _ReplyQuestion = Annotated[Question, AfterValidator(_nonblank_question)]
+
+
 class _QuestionsReply(BaseModel, frozen=True):
-    questions: tuple[Question, Question, Question]
+    questions: tuple[_ReplyQuestion, _ReplyQuestion, _ReplyQuestion]
 
 
 class _FollowUpReply(BaseModel, frozen=True):
-    follow_up: Question
+    follow_up: _ReplyQuestion
 
 
 class _ScoreReply(BaseModel, frozen=True):
     marks: Score
+
+    @field_validator("marks")
+    @classmethod
+    def _complete_rubric(cls, marks: Score) -> Score:
+        if {mark.criterion for mark in marks} != set(Criterion):
+            raise ValueError("Each rubric criterion must appear exactly once")
+        return marks
 
 
 ATTEMPTS = 2
