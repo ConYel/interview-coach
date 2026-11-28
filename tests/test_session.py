@@ -48,16 +48,20 @@ def test_session_asks_a_follow_up_after_every_answer_then_scores_all() -> None:
     fake_session(calls).start(ENGLISH)
 
     assert calls == [
+        ("questions", ENGLISH),
         ("speak", QUESTIONS[0]),
         ("answer", ANSWERS[0]),
+        ("follow_up", ENGLISH, QUESTIONS[0], ANSWERS[0]),
         ("speak", FOLLOW_UPS[0]),
         ("answer", FOLLOW_UP_ANSWERS[0]),
         ("speak", QUESTIONS[1]),
         ("answer", ANSWERS[1]),
+        ("follow_up", ENGLISH, QUESTIONS[1], ANSWERS[1]),
         ("speak", FOLLOW_UPS[1]),
         ("answer", FOLLOW_UP_ANSWERS[1]),
         ("speak", QUESTIONS[2]),
         ("answer", ANSWERS[2]),
+        ("follow_up", ENGLISH, QUESTIONS[2], ANSWERS[2]),
         ("speak", FOLLOW_UPS[2]),
         ("answer", FOLLOW_UP_ANSWERS[2]),
         ("score", ENGLISH, QUESTIONS[0], ANSWERS[0]),
@@ -99,12 +103,26 @@ def test_every_answer_has_four_rubric_marks_with_one_line_reasons() -> None:
                 assert mark.reason.strip() and len(mark.reason.splitlines()) == 1
 
 
-def test_report_keeps_the_follow_up_score_apart_from_the_main_score() -> None:
+def test_report_puts_each_score_with_its_own_answer() -> None:
     report = fake_session([]).start(ENGLISH)
 
-    for entry in report.entries:
-        assert [mark.value for mark in entry.main.score] == [3, 4, 2, 3]
-        assert [mark.value for mark in entry.follow_up.score] == [4, 3, 5, 4]
+    assert [
+        (entry.main.score[0].reason, entry.follow_up.score[0].reason)
+        for entry in report.entries
+    ] == [
+        (
+            "Relevant: I enjoy coordinating public projects.",
+            "Relevant: I ran a reading club for twenty children every Saturday.",
+        ),
+        (
+            "Relevant: I scheduled volunteers for a book drive and filled every shift.",
+            "Relevant: I phoned each volunteer the day before their shift.",
+        ),
+        (
+            "Relevant: I would ask the team which deadline matters most.",
+            "Relevant: Last spring I moved a school visit to meet a grant deadline.",
+        ),
+    ]
 
 
 def test_session_rejects_a_job_posting_of_the_wrong_type_in_tests() -> None:

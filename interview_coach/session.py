@@ -72,6 +72,14 @@ class Report:
 
 
 @dataclass(frozen=True)
+class AnsweredQuestion:
+    question: Question
+    answer: Answer
+    follow_up: Question
+    follow_up_answer: Answer
+
+
+@dataclass(frozen=True)
 class Session:
     speech_to_text: SpeechToText
     text_to_speech: TextToSpeech
@@ -79,24 +87,43 @@ class Session:
 
     def start(self, job_posting: JobPosting) -> Report:
         check_posting(job_posting)
-        answered: list[tuple[Question, Answer, Question, Answer]] = []
-        for question in self.llm.questions(job_posting):
-            answer = self.ask(question)
-            follow_up = self.llm.follow_up(job_posting, question, answer)
-            answered.append((question, answer, follow_up, self.ask(follow_up)))
+        answered_questions = [
+            self._answered_question(job_posting, question)
+            for question in self.llm.questions(job_posting)
+        ]
+        return Report(
+            tuple(
+                self._report_entry(job_posting, answered_question)
+                for answered_question in answered_questions
+            )
+        )
 
-        entries = []
-        for question, answer, follow_up, follow_up_answer in answered:
-            main = self.score_round(job_posting, question, answer)
-            follow_up_round = self.score_round(job_posting, follow_up, follow_up_answer)
-            entries.append(ReportEntry(main, follow_up_round))
-        return Report(tuple(entries))
+    def _answered_question(
+        self, job_posting: JobPosting, question: Question
+    ) -> AnsweredQuestion:
+        answer = self._ask(question)
+        follow_up = self.llm.follow_up(job_posting, question, answer)
+        return AnsweredQuestion(question, answer, follow_up, self._ask(follow_up))
 
-    def ask(self, question: Question) -> Answer:
+    def _ask(self, question: Question) -> Answer:
         self.text_to_speech.speak(question)
         return self.speech_to_text.next_answer()
 
-    def score_round(
+    def _report_entry(
+        self, job_posting: JobPosting, answered_question: AnsweredQuestion
+    ) -> ReportEntry:
+        return ReportEntry(
+            self._scored_round(
+                job_posting, answered_question.question, answered_question.answer
+            ),
+            self._scored_round(
+                job_posting,
+                answered_question.follow_up,
+                answered_question.follow_up_answer,
+            ),
+        )
+
+    def _scored_round(
         self, job_posting: JobPosting, question: Question, answer: Answer
     ) -> ExchangeRound:
         score = self.llm.score(job_posting, question, answer)

@@ -28,6 +28,10 @@ _Avoid_: response, reply, turn
 One question or follow-up, the candidate's answer to it, and that answer's score.
 _Avoid_: turn, pair, step
 
+**Answered question**:
+One question, its answer, its follow-up and the follow-up's answer, before scoring.
+_Avoid_: exchange, turn
+
 **End of answer**:
 The moment an answer stops: a fixed silence limit, or the candidate pressing done, whichever comes first.
 _Avoid_: turn end, endpoint

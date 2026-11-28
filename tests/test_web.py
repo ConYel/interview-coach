@@ -19,16 +19,21 @@ def test_posting_without_job_posting_field_shows_the_empty_posting_message() -> 
     )
 
 
-def test_report_page_shows_the_follow_up_its_answer_and_both_scores() -> None:
+def test_report_page_shows_each_score_under_its_own_answer() -> None:
     client = TestClient(create_app(lambda: fake_session([])))
 
-    response = client.post("/report", data={"job_posting": ENGLISH})
+    page = client.post("/report", data={"job_posting": ENGLISH}).text
 
-    assert response.status_code == 200
     assert (
-        "You said: I enjoy coordinating public projects. Can you give an example?"
-        in response.text
+        page.index("Why do you want this role?")
+        < page.index("I enjoy coordinating public projects.")
+        < page.index("Relevant: I enjoy coordinating public projects.")
+        < page.index(
+            "You said: I enjoy coordinating public projects. Can you give an example?"
+        )
+        < page.index("I ran a reading club for twenty children every Saturday.")
+        < page.index(
+            "Relevant: I ran a reading club for twenty children every Saturday."
+        )
+        < page.index("Which past project prepared you for this work?")
     )
-    assert "I ran a reading club for twenty children every Saturday." in response.text
-    assert "Relevance to the job posting: 3/5" in response.text
-    assert "Relevance to the job posting: 4/5" in response.text

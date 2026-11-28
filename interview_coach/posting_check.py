@@ -74,11 +74,11 @@ def check_posting(job_posting: str) -> None:
         raise EmptyPosting
     if len(words) < MINIMUM_WORDS:
         raise PostingTooShort
-    if english_share(words) < MINIMUM_ENGLISH_SHARE:
+    if _english_share(words) < MINIMUM_ENGLISH_SHARE:
         raise PostingNotEnglish
 
 
-def english_share(words: list[str]) -> float:
+def _english_share(words: list[str]) -> float:
     english = sum(
         word.strip(string.punctuation) in COMMON_ENGLISH_WORDS for word in words
     )
