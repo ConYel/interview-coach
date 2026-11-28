@@ -1,23 +1,36 @@
 # Copyright 2026 Konstantinos Geles
 # SPDX-License-Identifier: Apache-2.0
+import json
 from collections.abc import Callable
 from html import escape
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from interview_coach.browser_session import (
+    MAX_ANSWER_SECONDS,
+    PCM_SAMPLE_RATE,
+    SILENCE_SECONDS,
+    VoiceFactory,
+    VoicePhase,
+)
 from interview_coach.posting_check import PostingRefused
 from interview_coach.session import (
+    Adapter,
     AdapterFailed,
     ExchangeRound,
     FailedItem,
     JobPosting,
+    Report,
     ReportEntry,
     Score,
     Session,
 )
+from interview_coach.voice_web import _mount_voice
 
 
 class StartSession(BaseModel):
@@ -39,6 +52,29 @@ def _job_posting_page() -> str:
 <label for="posting">Paste a job posting</label><br>
 <textarea id="posting" name="job_posting" rows="10" cols="40"></textarea><br>
 <button type="submit">Start</button></form>""",
+    )
+
+
+def _voice_page() -> str:
+    phases = escape(
+        json.dumps({phase.name: phase.value for phase in VoicePhase}), quote=True
+    )
+    adapters = escape(
+        json.dumps({adapter.name: adapter.value for adapter in Adapter}), quote=True
+    )
+    return _page(
+        "Interview Coach",
+        f'''<form id="voice-form" method="post" action="/voice"
+ data-silence="{SILENCE_SECONDS}" data-maximum="{MAX_ANSWER_SECONDS}"
+ data-rate="{PCM_SAMPLE_RATE}" data-phases="{phases}" data-adapters="{adapters}">
+<label for="posting">Paste a job posting</label><br>
+<textarea id="posting" name="job_posting" rows="10" cols="40"></textarea><br>
+<button id="start" type="submit">Start</button></form>
+<p id="status" role="status" aria-live="polite">Ready.</p>
+<h2 id="question"></h2><audio id="question-audio" controls hidden></audio>
+<p id="listening" hidden>Listening...</p>
+<button id="done" type="button" disabled>Done</button>
+<script src="/static/voice.js" defer></script>''',
     )
 
 
@@ -78,9 +114,36 @@ def _report_entry_html(entry: ReportEntry) -> str:
     )
 
 
-def create_app(new_session: Callable[[], Session]) -> FastAPI:
+def _failure_response(failed: AdapterFailed) -> HTMLResponse:
+    return HTMLResponse(
+        _page("Interview Coach", f"<p>{escape(str(failed))}</p>"), status_code=502
+    )
+
+
+def _report_response(report: Report) -> HTMLResponse:
+    return HTMLResponse(
+        _page(
+            "Report",
+            "".join(_report_entry_html(entry) for entry in report.entries)
+            + "".join(_failed_item_html(failed) for failed in report.failed),
+        )
+    )
+
+
+def create_app(
+    new_session: Callable[[], Session],
+    voice_session: VoiceFactory | None = None,
+    answer_timeout: float = 180.0,
+) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.get("/", response_class=HTMLResponse)(_job_posting_page)
+    if voice_session is not None:
+        _mount_voice(
+            app, voice_session, _report_response, _failure_response, answer_timeout
+        )
+        app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")))
+        app.get("/", response_class=HTMLResponse)(_voice_page)
+    else:
+        app.get("/", response_class=HTMLResponse)(_job_posting_page)
 
     @app.post("/report", response_class=HTMLResponse)
     def report_page(form: Annotated[StartSession, Form()]) -> HTMLResponse:
@@ -92,16 +155,7 @@ def create_app(new_session: Callable[[], Session]) -> FastAPI:
                 status_code=422,
             )
         except AdapterFailed as failed:
-            return HTMLResponse(
-                _page("Interview Coach", f"<p>{escape(str(failed))}</p>"),
-                status_code=502,
-            )
-        return HTMLResponse(
-            _page(
-                "Report",
-                "".join(_report_entry_html(entry) for entry in report.entries)
-                + "".join(_failed_item_html(failed) for failed in report.failed),
-            )
-        )
+            return _failure_response(failed)
+        return _report_response(report)
 
     return app

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 *
 !Containerfile
+!deploy/
+!deploy/relay-passwd
 !pyproject.toml
 !uv.lock
 !interview_coach/

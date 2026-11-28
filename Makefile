@@ -3,6 +3,8 @@
 .DEFAULT_GOAL := help
 IMAGE := localhost/interview-coach
 TOOLCHAIN := $(IMAGE)-toolchain
+SSH_IMAGE := quay.io/stagex/user-openssh@sha256:91138b74e8c92b5d3e60116a57d9b64d1358fd00b6d2ece827b923e8051fdbea
+RELAY_IMAGE := $(IMAGE)-relay
 # local image: no registry @sha256, ID = pin
 TOOLCHAIN_ID := 7ab2c50e9a7954e76b500df1b3b5012c3f9631366a682f9b8a04b295a1dea6d3
 VENV_VOL := interview-coach-venv
@@ -12,7 +14,7 @@ ROOTLESS = $(shell podman info --format '{{.Host.Security.Rootless}}')
 SOURCE_MODE := ro
 VENV_MODE := ro
 NETWORK := none
-BUILD = podman build --timestamp 1 --pull=never --network=none $(BUILD_CACHE)
+BUILD = podman build --timestamp 1 --pull=never --network=none --build-arg SSH_IMAGE=$(SSH_IMAGE) $(BUILD_CACHE)
 
 SAFE = podman run --rm --init --pull=never --network=$(NETWORK) \
 	--read-only --cap-drop=all --security-opt=no-new-privileges \
@@ -20,10 +22,10 @@ SAFE = podman run --rm --init --pull=never --network=$(NETWORK) \
 DEV = $(SAFE) --name interview-coach-$@ --userns=keep-id \
 	-e UV_PROJECT_ENVIRONMENT=/venv -e UV_CACHE_DIR=/cache -e PATH=/venv/bin:/opt/python/bin:/usr/bin:/bin \
 	-v "$(CURDIR):/app:$(SOURCE_MODE),Z" \
-	-v $(VENV_VOL):/venv:$(VENV_MODE) -v $(CACHE_VOL):/cache:$(VENV_MODE) $(LOCK_MOUNT) \
+	-v $(VENV_VOL):/venv:$(VENV_MODE) -v $(CACHE_VOL):/cache:$(VENV_MODE) $(LOCK_MOUNT) $(DEV_MOUNTS) \
 	-w /app $(TOOLCHAIN_ID)
 
-.PHONY: help rootless inputs toolchain-check volumes toolchain fetch format lint typecheck test check build run guards
+.PHONY: help rootless inputs toolchain-check volumes toolchain fetch fetch-relay format lint typecheck test check build build-relay relay-check run guards
 help:
 	@printf '%s\n' \
 		'make toolchain   # build Python + uv image (no code, no deps), then pin TOOLCHAIN_ID' \
@@ -31,6 +33,9 @@ help:
 		'make check       # offline lint, format check, typecheck, test' \
 		'make format      # offline, rewrites source' \
 		'make build run   # shipped runtime image' \
+		'make fetch-relay build-relay # pinned SSH relay dependency and offline image' \
+		'make integration VOICE_HOST_DEPLOYED=yes # live voice roundtrip, needs a voice host' \
+		'make voice VOICE_HOST_DEPLOYED=yes # browser voice app, needs a voice host' \
 		'make guards      # negative tests for the make guards'
 
 rootless:
@@ -61,15 +66,20 @@ fetch: VENV_MODE := rw
 fetch: NETWORK := private
 fetch: LOCK_MOUNT := -v "$(CURDIR)/uv.lock:/app/uv.lock:rw,Z"
 
+fetch-relay: rootless
+	podman pull $(SSH_IMAGE)
+	podman pull quay.io/stagex/core-openssl@sha256:0ea25b654c044622a62c0a8707123a9ca5c87b6ef39dc178e3fe6d972c7e690d
+	podman pull quay.io/stagex/core-zlib@sha256:4e04df81afff7711584c59f3d8c44d8fda5887378fc972e910f871330337db90
+
 format: toolchain-check volumes
-	$(DEV) ruff format --no-cache interview_coach tests
+	$(DEV) ruff format --no-cache interview_coach tests integration
 format: SOURCE_MODE := rw
 
 lint: toolchain-check volumes
 	$(DEV) sh -c 'ruff check --no-cache . && ruff format --no-cache --check .'
 
 typecheck: toolchain-check volumes
-	$(DEV) mypy --strict --cache-dir=/tmp/mypy interview_coach tests
+	$(DEV) mypy --strict --cache-dir=/tmp/mypy interview_coach tests integration
 
 test: toolchain-check volumes
 	$(DEV) python -m pytest -p no:cacheprovider
@@ -81,12 +91,20 @@ build: toolchain-check volumes
 	$(BUILD) --target app -t $(IMAGE) --build-arg TOOLCHAIN_ID=$(TOOLCHAIN_ID) \
 		-v "$$(podman volume inspect --format '{{.Mountpoint}}' $(CACHE_VOL)):/cache:O" .
 
+build-relay: toolchain-check volumes
+	$(BUILD) --target relay -t $(RELAY_IMAGE) --build-arg TOOLCHAIN_ID=$(TOOLCHAIN_ID) \
+		-v "$$(podman volume inspect --format '{{.Mountpoint}}' $(CACHE_VOL)):/cache:O" .
+
+relay-check: rootless
+	$(SAFE) --name interview-coach-relay-check --entrypoint /usr/bin/ssh $$(podman image inspect --format '{{.Id}}' $(RELAY_IMAGE)) -V
+
 run: inputs toolchain-check
 	$(SAFE) --name interview-coach-run -p 127.0.0.1:$(PORT):8000 $(IMAGE)
 run: NETWORK := private
 
 guards:
 	@! $(MAKE) --no-print-directory rootless ROOTLESS=false 2>/dev/null
+	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=no 2>/dev/null
 	@! $(MAKE) --no-print-directory inputs PORT='8000;id' 2>/dev/null
 	@! $(MAKE) --no-print-directory inputs PORT=80 2>/dev/null
 	@! $(MAKE) --no-print-directory toolchain-check TOOLCHAIN_ID='abc;id' 2>/dev/null
@@ -96,3 +114,5 @@ guards:
 		IMAGE=localhost/interview-coach-guard BUILD_CACHE=--no-cache >/dev/null 2>&1; \
 		status=$$?; podman volume rm interview-coach-guard-cache >/dev/null; exit $$status
 	@echo 'guards refuse bad input'
+
+include Makefile.voice
