@@ -47,7 +47,7 @@ def _exchange_round_html(
     )
 
 
-def _report_entry(entry: ReportEntry) -> str:
+def _report_entry_html(entry: ReportEntry) -> str:
     return (
         f"<section>{_exchange_round_html('h2', entry.main)}"
         f"{_exchange_round_html('h3', entry.follow_up)}</section>"
@@ -68,7 +68,9 @@ def create_app(new_session: Callable[[], Session]) -> FastAPI:
                 status_code=422,
             )
         return HTMLResponse(
-            _page("Report", "".join(_report_entry(entry) for entry in report.entries))
+            _page(
+                "Report", "".join(_report_entry_html(entry) for entry in report.entries)
+            )
         )
 
     return app
