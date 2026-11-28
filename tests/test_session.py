@@ -32,6 +32,10 @@ from interview_coach.session import (
 from tests.failing_adapters import (
     FailingSpeechToText,
     FailingTextToSpeech,
+    FollowUpFailingLLM,
+    FollowUpFailingSpeechToText,
+    FollowUpFailingTextToSpeech,
+    FollowUpScoreFailingLLM,
     QuestionsFailingLLM,
     ScoreFailingLLM,
 )
@@ -673,3 +677,77 @@ def test_llm_failing_on_a_score_stops_the_session_with_no_report() -> None:
     assert failed.value.adapter is Adapter.LLM
     assert calls[-1] == ("score", ENGLISH, QUESTIONS[0], ANSWERS[0])
     assert [call[0] for call in calls].count("score") == 1
+
+
+def test_llm_failing_on_a_follow_up_stops_the_session_naming_the_llm() -> None:
+    calls: Calls = []
+    session = Session(
+        FakeSpeechToText(calls), FakeTextToSpeech(calls), FollowUpFailingLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.LLM
+    assert calls == [
+        ("questions", ENGLISH),
+        ("speak", QUESTIONS[0]),
+        ("answer", ANSWERS[0]),
+        ("follow_up", ENGLISH, QUESTIONS[0], ANSWERS[0]),
+    ]
+
+
+def test_text_to_speech_failing_on_a_follow_up_stops_the_session_naming_it() -> None:
+    calls: Calls = []
+    session = Session(
+        FakeSpeechToText(calls), FollowUpFailingTextToSpeech(calls), FakeLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.TEXT_TO_SPEECH
+    assert calls == [
+        ("questions", ENGLISH),
+        ("speak", QUESTIONS[0]),
+        ("answer", ANSWERS[0]),
+        ("follow_up", ENGLISH, QUESTIONS[0], ANSWERS[0]),
+        ("speak", FOLLOW_UPS[0]),
+    ]
+
+
+def test_speech_to_text_failing_on_a_follow_up_answer_stops_the_session() -> None:
+    calls: Calls = []
+    session = Session(
+        FollowUpFailingSpeechToText(calls), FakeTextToSpeech(calls), FakeLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.SPEECH_TO_TEXT
+    assert calls == [
+        ("questions", ENGLISH),
+        ("speak", QUESTIONS[0]),
+        ("answer", ANSWERS[0]),
+        ("follow_up", ENGLISH, QUESTIONS[0], ANSWERS[0]),
+        ("speak", FOLLOW_UPS[0]),
+        ("answer", FOLLOW_UP_ANSWERS[0]),
+    ]
+
+
+def test_llm_failing_on_a_follow_up_score_stops_the_session_with_no_report() -> None:
+    calls: Calls = []
+    session = Session(
+        FakeSpeechToText(calls), FakeTextToSpeech(calls), FollowUpScoreFailingLLM(calls)
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.LLM
+    assert calls[-2:] == [
+        ("score", ENGLISH, QUESTIONS[0], ANSWERS[0]),
+        ("score", ENGLISH, FOLLOW_UPS[0], FOLLOW_UP_ANSWERS[0]),
+    ]
+    assert [call[0] for call in calls].count("score") == 2

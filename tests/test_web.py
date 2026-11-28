@@ -17,6 +17,7 @@ from interview_coach.web import create_app
 from tests.failing_adapters import (
     FailingSpeechToText,
     FailingTextToSpeech,
+    FollowUpFailingLLM,
     ScoreFailingLLM,
 )
 from tests.postings import ENGLISH
@@ -162,6 +163,13 @@ def _text_to_speech_fails() -> Session:
     return Session(FakeSpeechToText(calls), FailingTextToSpeech(calls), FakeLLM(calls))
 
 
+def _llm_fails_on_a_follow_up() -> Session:
+    calls: list[tuple[str, ...]] = []
+    return Session(
+        FakeSpeechToText(calls), FakeTextToSpeech(calls), FollowUpFailingLLM(calls)
+    )
+
+
 def _llm_fails_on_a_score() -> Session:
     calls: list[tuple[str, ...]] = []
     return Session(
@@ -175,8 +183,9 @@ def _llm_fails_on_a_score() -> Session:
         (_speech_to_text_fails, "Speech to text failed"),
         (_text_to_speech_fails, "Text to speech failed"),
         (_llm_fails_on_a_score, "LLM failed"),
+        (_llm_fails_on_a_follow_up, "LLM failed"),
     ],
-    ids=["speech-to-text", "text-to-speech", "llm"],
+    ids=["speech-to-text", "text-to-speech", "llm", "llm-follow-up"],
 )
 def test_report_page_names_the_failed_adapter_and_shows_no_score(
     new_session: Callable[[], Session], message: str
