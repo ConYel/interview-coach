@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from interview_coach.posting_check import PostingRefused
-from interview_coach.session import JobPosting, ReportEntry, Session
+from interview_coach.session import ExchangeRound, JobPosting, ReportEntry, Session
 
 
 class StartSession(BaseModel):
@@ -34,14 +34,21 @@ def job_posting_page() -> str:
     )
 
 
-def report_entry(entry: ReportEntry) -> str:
+def exchange_round_html(heading: str, exchange_round: ExchangeRound) -> str:
     marks = "".join(
         f"<dt>{mark.criterion.value}: {mark.value}/5</dt><dd>{escape(mark.reason)}</dd>"
-        for mark in entry.score
+        for mark in exchange_round.score
     )
     return (
-        f"<section><h2>{escape(entry.question)}</h2><p>{escape(entry.answer)}</p>"
-        f"<dl>{marks}</dl></section>"
+        f"<{heading}>{escape(exchange_round.question)}</{heading}>"
+        f"<p>{escape(exchange_round.answer)}</p><dl>{marks}</dl>"
+    )
+
+
+def report_entry(entry: ReportEntry) -> str:
+    return (
+        f"<section>{exchange_round_html('h2', entry.main)}"
+        f"{exchange_round_html('h3', entry.follow_up)}</section>"
     )
 
 

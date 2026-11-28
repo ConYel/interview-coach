@@ -25,46 +25,86 @@ ANSWERS = (
     "I scheduled volunteers for a book drive and filled every shift.",
     "I would ask the team which deadline matters most.",
 )
+FOLLOW_UPS = (
+    "You said: I enjoy coordinating public projects. Can you give an example?",
+    (
+        "You said: I scheduled volunteers for a book drive and filled every shift. "
+        "Can you give an example?"
+    ),
+    (
+        "You said: I would ask the team which deadline matters most. "
+        "Can you give an example?"
+    ),
+)
+FOLLOW_UP_ANSWERS = (
+    "I ran a reading club for twenty children every Saturday.",
+    "I phoned each volunteer the day before their shift.",
+    "Last spring I moved a school visit to meet a grant deadline.",
+)
 
 
-def test_session_asks_every_question_then_scores_every_answer() -> None:
+def test_session_asks_a_follow_up_after_every_answer_then_scores_all() -> None:
     calls: Calls = []
     fake_session(calls).start(ENGLISH)
 
     assert calls == [
         ("speak", QUESTIONS[0]),
         ("answer", ANSWERS[0]),
+        ("speak", FOLLOW_UPS[0]),
+        ("answer", FOLLOW_UP_ANSWERS[0]),
         ("speak", QUESTIONS[1]),
         ("answer", ANSWERS[1]),
+        ("speak", FOLLOW_UPS[1]),
+        ("answer", FOLLOW_UP_ANSWERS[1]),
         ("speak", QUESTIONS[2]),
         ("answer", ANSWERS[2]),
+        ("speak", FOLLOW_UPS[2]),
+        ("answer", FOLLOW_UP_ANSWERS[2]),
         ("score", ENGLISH, QUESTIONS[0], ANSWERS[0]),
+        ("score", ENGLISH, FOLLOW_UPS[0], FOLLOW_UP_ANSWERS[0]),
         ("score", ENGLISH, QUESTIONS[1], ANSWERS[1]),
+        ("score", ENGLISH, FOLLOW_UPS[1], FOLLOW_UP_ANSWERS[1]),
         ("score", ENGLISH, QUESTIONS[2], ANSWERS[2]),
+        ("score", ENGLISH, FOLLOW_UPS[2], FOLLOW_UP_ANSWERS[2]),
     ]
 
 
-def test_report_shows_each_question_with_its_answer() -> None:
+def test_report_shows_each_question_answer_follow_up_and_follow_up_answer() -> None:
     report = fake_session([]).start(ENGLISH)
 
-    assert [(entry.question, entry.answer) for entry in report.entries] == list(
-        zip(QUESTIONS, ANSWERS, strict=True)
-    )
+    assert [
+        (
+            entry.main.question,
+            entry.main.answer,
+            entry.follow_up.question,
+            entry.follow_up.answer,
+        )
+        for entry in report.entries
+    ] == list(zip(QUESTIONS, ANSWERS, FOLLOW_UPS, FOLLOW_UP_ANSWERS, strict=True))
 
 
 def test_every_answer_has_four_rubric_marks_with_one_line_reasons() -> None:
     report = fake_session([]).start(ENGLISH)
 
     for entry in report.entries:
-        assert [mark.criterion.value for mark in entry.score] == [
-            "Relevance to the job posting",
-            "Structure",
-            "Concrete example",
-            "Length",
-        ]
-        for mark in entry.score:
-            assert 1 <= mark.value <= 5
-            assert mark.reason.strip() and len(mark.reason.splitlines()) == 1
+        for exchange_round in (entry.main, entry.follow_up):
+            assert [mark.criterion.value for mark in exchange_round.score] == [
+                "Relevance to the job posting",
+                "Structure",
+                "Concrete example",
+                "Length",
+            ]
+            for mark in exchange_round.score:
+                assert 1 <= mark.value <= 5
+                assert mark.reason.strip() and len(mark.reason.splitlines()) == 1
+
+
+def test_report_keeps_the_follow_up_score_apart_from_the_main_score() -> None:
+    report = fake_session([]).start(ENGLISH)
+
+    for entry in report.entries:
+        assert [mark.value for mark in entry.main.score] == [3, 4, 2, 3]
+        assert [mark.value for mark in entry.follow_up.score] == [4, 3, 5, 4]
 
 
 def test_session_rejects_a_job_posting_of_the_wrong_type_in_tests() -> None:

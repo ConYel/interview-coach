@@ -44,16 +44,26 @@ class LLM(Protocol):
         self, job_posting: JobPosting
     ) -> tuple[Question, Question, Question]: ...
 
+    def follow_up(
+        self, job_posting: JobPosting, question: Question, answer: Answer
+    ) -> Question: ...
+
     def score(
         self, job_posting: JobPosting, question: Question, answer: Answer
     ) -> Score: ...
 
 
 @dataclass(frozen=True)
-class ReportEntry:
+class ExchangeRound:
     question: Question
     answer: Answer
     score: Score
+
+
+@dataclass(frozen=True)
+class ReportEntry:
+    main: ExchangeRound
+    follow_up: ExchangeRound
 
 
 @dataclass(frozen=True)
@@ -69,13 +79,25 @@ class Session:
 
     def start(self, job_posting: JobPosting) -> Report:
         check_posting(job_posting)
-        answered: list[tuple[Question, Answer]] = []
+        answered: list[tuple[Question, Answer, Question, Answer]] = []
         for question in self.llm.questions(job_posting):
-            self.text_to_speech.speak(question)
-            answered.append((question, self.speech_to_text.next_answer()))
+            answer = self.ask(question)
+            follow_up = self.llm.follow_up(job_posting, question, answer)
+            answered.append((question, answer, follow_up, self.ask(follow_up)))
 
         entries = []
-        for question, answer in answered:
-            score = self.llm.score(job_posting, question, answer)
-            entries.append(ReportEntry(question, answer, score))
+        for question, answer, follow_up, follow_up_answer in answered:
+            main = self.score_round(job_posting, question, answer)
+            follow_up_round = self.score_round(job_posting, follow_up, follow_up_answer)
+            entries.append(ReportEntry(main, follow_up_round))
         return Report(tuple(entries))
+
+    def ask(self, question: Question) -> Answer:
+        self.text_to_speech.speak(question)
+        return self.speech_to_text.next_answer()
+
+    def score_round(
+        self, job_posting: JobPosting, question: Question, answer: Answer
+    ) -> ExchangeRound:
+        score = self.llm.score(job_posting, question, answer)
+        return ExchangeRound(question, answer, score)

@@ -24,6 +24,10 @@ _Avoid_: probe, second question
 What the candidate says to one question or follow-up, as transcribed text.
 _Avoid_: response, reply, turn
 
+**Exchange round**:
+One question or follow-up, the candidate's answer to it, and that answer's score.
+_Avoid_: turn, pair, step
+
 **End of answer**:
 The moment an answer stops: a fixed silence limit, or the candidate pressing done, whichever comes first.
 _Avoid_: turn end, endpoint
