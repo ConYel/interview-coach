@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from interview_coach.fakes import (
+    Calls,
     FakeLLM,
     FakeSpeechToText,
     FakeTextToSpeech,
@@ -58,7 +59,7 @@ def test_report_page_shows_each_score_under_its_own_answer() -> None:
 
 def test_report_page_shows_every_failed_question_and_its_error() -> None:
     def new_session() -> Session:
-        calls: list[tuple[str, ...]] = []
+        calls: Calls = []
         llm = FakeLLM(calls, questions_replies=("Not JSON.", "Still not JSON."))
         return Session(FakeSpeechToText(calls), FakeTextToSpeech(calls), llm)
 
@@ -73,7 +74,7 @@ def test_report_page_shows_every_failed_question_and_its_error() -> None:
 
 
 def _session_whose_first_follow_up_fails() -> Session:
-    calls: list[tuple[str, ...]] = []
+    calls: Calls = []
     llm = ScriptedFollowUpLLM(
         calls,
         (
@@ -134,7 +135,7 @@ def test_report_page_shows_score_error_without_invented_marks(
     )
 
     def new_session() -> Session:
-        calls: list[tuple[str, ...]] = []
+        calls: Calls = []
         llm = ScriptedScoreLLM(calls, (malformed, malformed, *[valid] * 5))
         return Session(FakeSpeechToText(calls), FakeTextToSpeech(calls), llm)
 
@@ -154,24 +155,24 @@ def test_report_page_shows_score_error_without_invented_marks(
 
 
 def _speech_to_text_fails() -> Session:
-    calls: list[tuple[str, ...]] = []
+    calls: Calls = []
     return Session(FailingSpeechToText(calls), FakeTextToSpeech(calls), FakeLLM(calls))
 
 
 def _text_to_speech_fails() -> Session:
-    calls: list[tuple[str, ...]] = []
+    calls: Calls = []
     return Session(FakeSpeechToText(calls), FailingTextToSpeech(calls), FakeLLM(calls))
 
 
 def _llm_fails_on_a_follow_up() -> Session:
-    calls: list[tuple[str, ...]] = []
+    calls: Calls = []
     return Session(
         FakeSpeechToText(calls), FakeTextToSpeech(calls), FollowUpFailingLLM(calls)
     )
 
 
 def _llm_fails_on_a_score() -> Session:
-    calls: list[tuple[str, ...]] = []
+    calls: Calls = []
     return Session(
         FakeSpeechToText(calls), FakeTextToSpeech(calls), ScoreFailingLLM(calls)
     )
