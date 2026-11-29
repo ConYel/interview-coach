@@ -27,28 +27,28 @@
 
   // Per-particle color generators — 18 teal-cyan colors
   // Bright range for tailed/active particles
+  // Interview Coach: coral-rose palette instead of the site's teal
   var brightTeals = [
-    "rgba(0, 255, 255, ",   // Electric Teal
-    "rgba(0, 153, 204, ",   // Blue Lagoon
-    "rgba(0, 204, 204, ",   // Robin's Egg Blue
-    "rgba(72, 209, 204, ",  // Mint Turquoise
-    "rgba(32, 178, 170, ",  // Light Sea Green
-    "rgba(0, 179, 179, ",   // Cyan Teal
-    "rgba(0, 156, 148, ",   // Caribbean Teal
+    "rgba(240, 136, 136, ",  // Bright Coral Light
+    "rgba(232, 144, 144, ",  // Coral Rose Light
+    "rgba(224, 96, 96, ",    // Bright Coral
+    "rgba(240, 152, 144, ",  // Salmon Light
+    "rgba(212, 106, 106, ",  // Coral Rose
+    "rgba(217, 117, 107, ",  // Salmon Coral
+    "rgba(255, 160, 140, ",  // Peach Coral
   ];
-  // Soft range for non-tailed/ambient particles
   var softTeals = [
-    "rgba(160, 178, 178, ",  // Dusty Teal
-    "rgba(0, 122, 124, ",    // Emerald Teal
-    "rgba(0, 155, 119, ",    // Turquoise Teal
-    "rgba(46, 139, 87, ",    // Sea Green
-    "rgba(70, 140, 140, ",   // Steel Teal
-    "rgba(95, 184, 177, ",   // Soft Teal
-    "rgba(0, 124, 127, ",    // Jade Teal
-    "rgba(0, 124, 122, ",    // Deep Teal
-    "rgba(0, 139, 139, ",    // Ocean Teal
-    "rgba(0, 75, 67, ",      // Dark Teal
-    "rgba(0, 124, 146, ",    // Blue Teal
+    "rgba(190, 160, 156, ",  // Dusty Rose
+    "rgba(176, 80, 80, ",    // Coral Rose Dark
+    "rgba(192, 90, 80, ",    // Salmon Dark
+    "rgba(192, 74, 74, ",    // Bright Coral Dark
+    "rgba(160, 100, 96, ",   // Clay
+    "rgba(200, 130, 120, ",  // Soft Salmon
+    "rgba(150, 70, 70, ",    // Deep Coral
+    "rgba(130, 60, 60, ",    // Ember
+    "rgba(170, 90, 84, ",    // Rust Rose
+    "rgba(100, 45, 42, ",    // Dark Ember
+    "rgba(180, 110, 110, ",  // Muted Rose
   ];
 
   function randomBrightTeal() {

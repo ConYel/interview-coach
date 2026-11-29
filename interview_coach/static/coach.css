@@ -1,6 +1,6 @@
 /* Copyright 2026 Konstantinos Geles */
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Palette: warm abyss, silver, teal */
+/* Palette: warm abyss, silver, coral-rose accent */
 :root {
   --abyss: #070504;
   --void: #0d0906;
@@ -10,12 +10,12 @@
   --silver-bright: #e8e0d8;
   --silver-muted: #888888;
   --edge: rgba(200, 192, 184, 0.15);
-  --accent: #008080;
-  --accent-light: #40a8a8;
-  --accent-glow: rgba(0, 128, 128, 0.25);
+  --accent: #d46a6a;
+  --accent-light: #e89090;
+  --accent-glow: rgba(212, 106, 106, 0.25);
   --low: #ef4444;
   --mid: #d9a441;
-  --high: #40a8a8;
+  --high: #6fbf73;
   --radius: 8px;
   color-scheme: dark;
 }
@@ -71,7 +71,7 @@ textarea {
 }
 textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-button {
+button, .restart {
   margin-top: 0.8rem;
   padding: 0.6rem 1.4rem;
   background: var(--accent);
@@ -81,6 +81,8 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
   transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 button:hover:not(:disabled) { background: var(--accent-light); box-shadow: 0 0 16px var(--accent-glow); }
@@ -129,12 +131,14 @@ footer {
 #plankton-canvas { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #plankton-canvas canvas { width: 100%; height: 100%; display: block; }
 footer p { position: relative; margin: 0; }
+footer .made-by { margin-top: 0.75rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; }
+footer .made-by img { border-radius: 50%; object-fit: cover; clip-path: circle(47%); }
 
 @media print {
   :root { color-scheme: light; }
   body { background: #fff; color: #000; }
   h1, h2, h3, .answer, .summary .average { color: #000; }
-  h1::after, footer, .print { display: none; }
+  h1::after, footer, .print, .restart { display: none; }
   .card, section { background: #fff; border-color: #ccc; box-shadow: none; break-inside: avoid; }
   .mark dd { color: #333; }
 }

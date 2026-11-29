@@ -48,6 +48,7 @@ def _page(title: str, content: str) -> str:
 {content}</main>
 <footer><div id="plankton-canvas"></div>
 <p>Interview Coach on a Fly.io Sprite, speech by Deepgram, questions by OpenRouter</p>
+<p class="made-by">Made by <img src="/static/logo.jpg" alt="Company logo" width="28" height="28"></p>
 </footer><script src="/static/plankton.js" defer></script></body></html>"""
 
 
@@ -105,7 +106,7 @@ def _job_posting_page() -> str:
     return _page(
         "Interview Coach",
         """<form method="post" action="/report">
-<label for="posting">Paste a job posting</label><br>
+<label for="posting">Paste a job posting (at least 150 words)</label><br>
 <textarea id="posting" name="job_posting" rows="10" cols="40"></textarea><br>
 <button type="submit">Start</button></form>""",
     )
@@ -123,7 +124,7 @@ def _voice_page() -> str:
         f'''<form id="voice-form" method="post" action="/voice"
  data-silence="{SILENCE_SECONDS}" data-maximum="{MAX_ANSWER_SECONDS}"
  data-rate="{PCM_SAMPLE_RATE}" data-phases="{phases}" data-adapters="{adapters}">
-<label for="posting">Paste a job posting</label><br>
+<label for="posting">Paste a job posting (at least 150 words)</label><br>
 <textarea id="posting" name="job_posting" rows="10" cols="40"></textarea><br>
 <button id="start" type="submit">Start</button></form>
 <p id="status" role="status" aria-live="polite">Ready.</p>
@@ -176,7 +177,12 @@ def _report_entry_html(entry: ReportEntry) -> str:
 
 def _failure_response(failed: AdapterFailed) -> HTMLResponse:
     return HTMLResponse(
-        _page("Interview Coach", f"<p>{escape(str(failed))}</p>"), status_code=502
+        _page(
+            "Interview Coach",
+            f"<p>{escape(str(failed))}</p>"
+            '<p><a class="restart" href="/">Start another interview</a></p>',
+        ),
+        status_code=502,
     )
 
 
@@ -185,6 +191,7 @@ def _report_response(report: Report) -> HTMLResponse:
         _page(
             "Report",
             _summary_html(report)
+            + '<p><a class="restart" href="/">Start another interview</a></p>'
             + "".join(_report_entry_html(entry) for entry in report.entries)
             + "".join(_failed_item_html(failed) for failed in report.failed),
         )

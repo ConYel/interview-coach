@@ -224,3 +224,4 @@ def test_report_marks_each_score_with_its_band_and_offers_print() -> None:
     assert page.count('class="mark mid"') == 12
     assert page.count('class="mark high"') == 6
     assert "window.print()" in page
+    assert '<a class="restart" href="/">Start another interview</a>' in page
