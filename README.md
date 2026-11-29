@@ -4,7 +4,7 @@ A voice agent on a [Fly.io Sprite](https://sprites.dev) that rehearses a job int
 
 Built for [Fly.io Hacksgiving 2026](https://fly.io/hacksgiving/).
 
-<video src="https://github.com/user-attachments/assets/VIDEO_ID" controls width="720"></video>
+<video src="[demo-video](https://github.com/ConYel/interview-coach/blob/main/docs/demo.mp4)" controls width="720"></video>
 
 [![Demo: a full practice session](docs/demo-poster.png)](docs/demo.mp4)
 
