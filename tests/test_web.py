@@ -198,3 +198,29 @@ def test_report_page_names_the_failed_adapter_and_shows_no_score(
     assert response.status_code == 502
     assert message in response.text
     assert "/5" not in response.text
+
+
+def test_report_summary_gives_the_average_and_the_weakest_criterion() -> None:
+    page = (
+        TestClient(create_app(lambda: fake_session([])))
+        .post("/report", data={"job_posting": ENGLISH})
+        .text
+    )
+
+    summary = page[: page.index("<section")]
+    # fake marks per answer: relevance 3, structure 4, example 2, length 3
+    assert "Average 3.0 out of 5" in summary
+    assert "Work on: Concrete example (2.0)" in summary
+
+
+def test_report_marks_each_score_with_its_band_and_offers_print() -> None:
+    page = (
+        TestClient(create_app(lambda: fake_session([])))
+        .post("/report", data={"job_posting": ENGLISH})
+        .text
+    )
+
+    assert page.count('class="mark low"') == 6
+    assert page.count('class="mark mid"') == 12
+    assert page.count('class="mark high"') == 6
+    assert "window.print()" in page

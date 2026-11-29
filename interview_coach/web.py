@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from collections.abc import Callable
+from enum import StrEnum
 from html import escape
 from pathlib import Path
 from typing import Annotated, Literal
@@ -22,6 +23,7 @@ from interview_coach.posting_check import PostingRefused
 from interview_coach.session import (
     Adapter,
     AdapterFailed,
+    Criterion,
     ExchangeRound,
     FailedItem,
     JobPosting,
@@ -41,8 +43,62 @@ class StartSession(BaseModel):
 def _page(title: str, content: str) -> str:
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title><main><h1>{title}</h1>
-{content}</main></html>"""
+<title>{title}</title><link rel="stylesheet" href="/static/coach.css">
+<body><main><h1>{title}</h1>
+{content}</main>
+<footer><div id="plankton-canvas"></div>
+<p>Interview Coach on a Fly.io Sprite, speech by Deepgram, questions by OpenRouter</p>
+</footer><script src="/static/plankton.js" defer></script></body></html>"""
+
+
+class _Band(StrEnum):
+    LOW = "low"
+    MID = "mid"
+    HIGH = "high"
+
+
+def _band(value: int) -> _Band:
+    if value <= 2:
+        return _Band.LOW
+    if value == 3:
+        return _Band.MID
+    return _Band.HIGH
+
+
+def _rounds(report: Report) -> list[ExchangeRound]:
+    rounds = [entry.main for entry in report.entries]
+    rounds += [
+        entry.follow_up
+        for entry in report.entries
+        if isinstance(entry.follow_up, ExchangeRound)
+    ]
+    return rounds
+
+
+def _summary_html(report: Report) -> str:
+    marks = [
+        mark
+        for exchange_round in _rounds(report)
+        if not isinstance(exchange_round.score, FailedItem)
+        for mark in exchange_round.score
+    ]
+    if not marks:
+        return ""
+    average = sum(mark.value for mark in marks) / len(marks)
+    by_criterion = {
+        criterion: [mark.value for mark in marks if mark.criterion is criterion]
+        for criterion in Criterion
+    }
+    weakest, values = min(
+        ((c, v) for c, v in by_criterion.items() if v),
+        key=lambda item: sum(item[1]) / len(item[1]),
+    )
+    return (
+        f'<div class="card summary"><p class="average">Average {average:.1f} out of 5'
+        f"</p><p>Work on: {weakest.value} ({sum(values) / len(values):.1f})</p>"
+        '<button class="print" type="button" onclick="window.print()">'
+        "Print or save as PDF</button></div>"
+    )
 
 
 def _job_posting_page() -> str:
@@ -82,7 +138,10 @@ def _score_html(score: Score | FailedItem) -> str:
     if isinstance(score, FailedItem):
         return _failed_item_html(score)
     marks = "".join(
-        f"<dt>{mark.criterion.value}: {mark.value}/5</dt><dd>{escape(mark.reason)}</dd>"
+        f'<div class="mark {_band(mark.value)}"><dt><span>{mark.criterion.value}'
+        f"</span><span>{mark.value}/5</span></dt>"
+        f'<div class="bar"><span style="width:{mark.value * 20}%"></span></div>'
+        f"<dd>{escape(mark.reason)}</dd></div>"
         for mark in score
     )
     return f"<dl>{marks}</dl>"
@@ -93,7 +152,8 @@ def _exchange_round_html(
 ) -> str:
     return (
         f"<{heading}>{escape(exchange_round.question)}</{heading}>"
-        f"<p>{escape(exchange_round.answer)}</p>{_score_html(exchange_round.score)}"
+        f'<p class="answer">{escape(exchange_round.answer)}</p>'
+        f"{_score_html(exchange_round.score)}"
     )
 
 
@@ -104,7 +164,7 @@ def _failed_item_html(failed: FailedItem) -> str:
 def _follow_up_html(follow_up: ExchangeRound | FailedItem) -> str:
     if isinstance(follow_up, FailedItem):
         return _failed_item_html(follow_up)
-    return _exchange_round_html("h3", follow_up)
+    return f'<div class="follow-up">{_exchange_round_html("h3", follow_up)}</div>'
 
 
 def _report_entry_html(entry: ReportEntry) -> str:
@@ -124,7 +184,8 @@ def _report_response(report: Report) -> HTMLResponse:
     return HTMLResponse(
         _page(
             "Report",
-            "".join(_report_entry_html(entry) for entry in report.entries)
+            _summary_html(report)
+            + "".join(_report_entry_html(entry) for entry in report.entries)
             + "".join(_failed_item_html(failed) for failed in report.failed),
         )
     )
@@ -136,11 +197,11 @@ def create_app(
     answer_timeout: float = 180.0,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")))
     if voice_session is not None:
         _mount_voice(
             app, voice_session, _report_response, _failure_response, answer_timeout
         )
-        app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")))
         app.get("/", response_class=HTMLResponse)(_voice_page)
     else:
         app.get("/", response_class=HTMLResponse)(_job_posting_page)
