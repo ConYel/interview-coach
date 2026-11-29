@@ -1,0 +1,36 @@
+# Copyright 2026 Konstantinos Geles
+# SPDX-License-Identifier: Apache-2.0
+SPRITE_VERSION := 2026-11-03
+SPRITE_SHA256 := 731af477ecf7328fd188c67b3649874c9107b6f0097c25888d0dd17aad823527
+SPRITE_IMAGE := $(IMAGE)-sprite
+SPRITE_DIR := $(CURDIR)/.cache/sprite
+SPRITE_VOL := interview-coach-sprite-home
+SPRITE_ARGS ?= list
+
+.PHONY: fetch-sprite build-sprite sprite sprite-auth
+
+fetch-sprite: rootless
+	mkdir -p "$(SPRITE_DIR)"
+	curl -fsSL "https://sprites.dev/dl/client/$(SPRITE_VERSION)/sprite-linux-x86_64" -o "$(SPRITE_DIR)/sprite.part"
+	echo "$(SPRITE_SHA256)  $(SPRITE_DIR)/sprite.part" | sha256sum -c
+	mv "$(SPRITE_DIR)/sprite.part" "$(SPRITE_DIR)/sprite"
+
+# context = cache dir + passwd only, the binary is checked again before it enters the image
+build-sprite: rootless
+	echo "$(SPRITE_SHA256)  $(SPRITE_DIR)/sprite" | sha256sum -c
+	mkdir -p "$(SPRITE_DIR)/deploy"
+	cp deploy/relay-passwd "$(SPRITE_DIR)/deploy/relay-passwd"
+	podman build --timestamp 1 --pull=never --network=none -f Containerfile.sprite -t $(SPRITE_IMAGE) "$(SPRITE_DIR)"
+
+sprite-auth: rootless
+	@test -n "$$SPRITE_TOKEN" || { echo 'Run: read -rs SPRITE_TOKEN; export SPRITE_TOKEN' >&2; exit 1; }
+	@$(MAKE) --no-print-directory sprite SPRITE_ARGS='auth setup --token "$$SPRITE_TOKEN"'
+
+sprite: rootless
+	podman volume exists $(SPRITE_VOL) || podman volume create $(SPRITE_VOL)
+	podman run --rm --init -it --pull=never --network=private \
+		--read-only --cap-drop=all --security-opt=no-new-privileges \
+		--tmpfs /tmp:rw,nosuid,nodev --userns=keep-id:uid=65534,gid=65534 \
+		--name interview-coach-sprite -v $(SPRITE_VOL):/home:rw \
+		-v "$(CURDIR):/app:ro,Z" -w /app \
+		$$(podman image inspect --format '{{.Id}}' $(SPRITE_IMAGE)) $(SPRITE_ARGS)

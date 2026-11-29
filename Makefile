@@ -124,3 +124,4 @@ guards:
 	@echo 'guards refuse bad input'
 
 include Makefile.voice
+include Makefile.sprite
