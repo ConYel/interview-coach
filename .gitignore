@@ -22,3 +22,6 @@ build/
 *.webm
 *.ogg
 *.mp3
+
+# demo video pipeline, local only
+demo/

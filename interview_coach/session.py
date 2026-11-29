@@ -7,6 +7,11 @@ from typing import Annotated, NewType, Protocol, runtime_checkable
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
+from interview_coach.assessment import (
+    Assessment,
+    AssessmentStatus,
+    AssessmentUnavailable,
+)
 from interview_coach.posting_check import _check_posting
 
 JobPosting = NewType("JobPosting", str)
@@ -50,6 +55,7 @@ class ReplyError(StrEnum):
     WRONG_SHAPE = "reply has the wrong shape"
     OUT_OF_RANGE = "score out of range"
     MISSING_FIELD = "missing field"
+    UNAVAILABLE = "hosted scoring unavailable"
 
 
 class _ValidationIssue(StrEnum):
@@ -105,6 +111,25 @@ class AdapterFailed(Exception):
         self.adapter = adapter
 
 
+class DailyQuotaExhausted(AdapterFailed):
+    def __init__(self) -> None:
+        super().__init__(Adapter.LLM)
+
+    def __str__(self) -> str:
+        return (
+            "Today's free AI allowance is used up. Please try after the daily reset "
+            "at 00:00 UTC (01:00 Paris in winter)."
+        )
+
+
+class LLMBusy(AdapterFailed):
+    def __init__(self) -> None:
+        super().__init__(Adapter.LLM)
+
+    def __str__(self) -> str:
+        return "The AI provider is rate-limiting requests. Please try again later."
+
+
 class NothingHeard(Exception):
     """The answer was transcribed but held no words: ask again, not a failure."""
 
@@ -136,11 +161,19 @@ class LLM(Protocol):
     ) -> str: ...
 
 
+@runtime_checkable
+class SecondaryScorer(Protocol):
+    def score(
+        self, job_posting: JobPosting, question: Question, answer: Answer
+    ) -> Assessment: ...
+
+
 @dataclass(frozen=True)
 class ExchangeRound:
     question: Question
     answer: Answer
     score: Score | FailedItem
+    assessment: Assessment | AssessmentStatus | None = None
 
 
 @dataclass(frozen=True)
@@ -210,6 +243,7 @@ class Session:
     speech_to_text: SpeechToText
     text_to_speech: TextToSpeech
     llm: LLM
+    secondary: SecondaryScorer | None = None
 
     def start(self, job_posting: JobPosting) -> Report:
         _check_posting(job_posting)
@@ -278,11 +312,32 @@ class Session:
     def _scored_round(
         self, job_posting: JobPosting, question: Question, answer: Answer
     ) -> ExchangeRound:
-        reply = _parsed(
-            _ScoreReply,
-            lambda: self.llm.score(job_posting, question, answer),
-            ItemKind.SCORE,
-        )
+        reply = self._score_reply(job_posting, question, answer)
+        assessment = self._assessment(job_posting, question, answer)
         if isinstance(reply, FailedItem):
-            return ExchangeRound(question, answer, reply)
-        return ExchangeRound(question, answer, reply.marks)
+            return ExchangeRound(question, answer, reply, assessment)
+        return ExchangeRound(question, answer, reply.marks, assessment)
+
+    def _score_reply(
+        self, job_posting: JobPosting, question: Question, answer: Answer
+    ) -> _ScoreReply | FailedItem:
+        try:
+            return _parsed(
+                _ScoreReply,
+                lambda: self.llm.score(job_posting, question, answer),
+                ItemKind.SCORE,
+            )
+        except AdapterFailed as failed:
+            if self.secondary is None or failed.adapter is not Adapter.LLM:
+                raise
+            return FailedItem(ItemKind.SCORE, ReplyError.UNAVAILABLE)
+
+    def _assessment(
+        self, job_posting: JobPosting, question: Question, answer: Answer
+    ) -> Assessment | AssessmentStatus | None:
+        if self.secondary is None:
+            return None
+        try:
+            return self.secondary.score(job_posting, question, answer)
+        except AssessmentUnavailable:
+            return AssessmentStatus.UNAVAILABLE

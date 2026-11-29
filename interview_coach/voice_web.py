@@ -37,6 +37,7 @@ def _mount_voice(
     render: Callable[[Report], HTMLResponse],
     failure: Callable[[AdapterFailed], HTMLResponse],
     answer_timeout: float,
+    check_available: Callable[[], None] | None = None,
 ) -> None:
     current: _BrowserSession | None = None
 
@@ -55,6 +56,18 @@ def _mount_voice(
             raise HTTPException(404, "Session not found.")
         return current
 
+    def _available() -> None:
+        if check_available is not None:
+            try:
+                check_available()
+            except AdapterFailed as failed:
+                raise HTTPException(503, str(failed)) from failed
+
+    @app.get("/voice/availability", status_code=204)
+    def availability() -> Response:
+        _available()
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
     @app.post("/voice", status_code=201)
     def start_voice(form: Annotated[_VoiceForm, Form()]) -> _Started:
         nonlocal current
@@ -63,6 +76,7 @@ def _mount_voice(
             _check_posting(posting)
         except PostingRefused as refused:
             raise HTTPException(422, str(refused)) from refused
+        _available()
         if current is not None:
             current._close()
         current = _BrowserSession(factory, posting, answer_timeout)

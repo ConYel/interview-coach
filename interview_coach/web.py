@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from interview_coach.assessment import Assessment, AssessmentStatus
 from interview_coach.browser_session import (
     MAX_ANSWER_SECONDS,
     PCM_SAMPLE_RATE,
@@ -53,7 +54,7 @@ def _page(title: str, content: str) -> str:
 <body><main><h1>{title}</h1>
 {content}</main>
 <footer><div id="plankton-canvas"></div>
-<p>Interview Coach on a Fly.io Sprite, speech by Deepgram, questions by OpenRouter</p>
+<p>Interview Coach on a Fly.io Sprite, speech by Deepgram, questions by OpenRouter or a built-in practice set</p>
 <p class="made-by">Made by <img src="/static/logo.jpg" alt="Company logo" width="28" height="28"></p>
 </footer><script src="{_asset_url("plankton.js")}" defer></script></body></html>"""
 
@@ -90,7 +91,7 @@ def _summary_html(report: Report) -> str:
         for mark in exchange_round.score
     ]
     if not marks:
-        return ""
+        return f'<div class="card summary">{_PRINT}</div>'
     average = sum(mark.value for mark in marks) / len(marks)
     by_criterion = {
         criterion: [mark.value for mark in marks if mark.criterion is criterion]
@@ -103,8 +104,26 @@ def _summary_html(report: Report) -> str:
     return (
         f'<div class="card summary"><p class="average">Average {average:.1f} out of 5'
         f"</p><p>Work on: {weakest.value} ({sum(values) / len(values):.1f})</p>"
-        '<button class="print" type="button" onclick="window.print()">'
-        "Print or save as PDF</button></div>"
+        f"{_PRINT}</div>"
+    )
+
+
+_PRINT = (
+    '<button class="print" type="button" onclick="window.print()">'
+    "Print or save as PDF</button>"
+)
+
+
+def _assessment_html(assessment: Assessment | AssessmentStatus | None) -> str:
+    if assessment is None:
+        return ""
+    if isinstance(assessment, AssessmentStatus):
+        return '<p class="assessment">Local assessment unavailable.</p>'
+    return (
+        '<div class="assessment"><p><strong>Experimental local assessment</strong>'
+        f" ({assessment.model.value})</p><p>Raw reward: {assessment.reward:.3f}</p>"
+        '<p class="hint">Higher means a stronger answer to this question. '
+        "Uncalibrated, not a score out of 5.</p></div>"
     )
 
 
@@ -169,6 +188,7 @@ def _exchange_round_html(
         f"<{heading}>{escape(exchange_round.question)}</{heading}>"
         f'<p class="answer">{escape(exchange_round.answer)}</p>'
         f"{_score_html(exchange_round.score)}"
+        f"{_assessment_html(exchange_round.assessment)}"
     )
 
 
@@ -216,12 +236,18 @@ def create_app(
     new_session: Callable[[], Session],
     voice_session: VoiceFactory | None = None,
     answer_timeout: float = 180.0,
+    check_available: Callable[[], None] | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")))
     if voice_session is not None:
         _mount_voice(
-            app, voice_session, _report_response, _failure_response, answer_timeout
+            app,
+            voice_session,
+            _report_response,
+            _failure_response,
+            answer_timeout,
+            check_available,
         )
         app.get("/", response_class=HTMLResponse)(_voice_page)
     else:

@@ -18,6 +18,7 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 [tool.mypy]
 strict = true
 
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["error"]

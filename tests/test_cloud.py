@@ -20,7 +20,9 @@ from interview_coach.session import (
     AdapterFailed,
     Answer,
     Criterion,
+    DailyQuotaExhausted,
     JobPosting,
+    LLMBusy,
     NothingHeard,
     Question,
 )
@@ -37,7 +39,7 @@ def _gateway(
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
-            length = int(self.headers["Content-Length"])
+            length = int(self.headers.get("Content-Length", "0"))
             seen.append((self.path, self.rfile.read(length)))
             if hang is not None:
                 hang.wait(5)
@@ -45,6 +47,9 @@ def _gateway(
             self.send_header("Content-Length", str(len(reply)))
             self.end_headers()
             self.wfile.write(reply)
+
+        def do_GET(self) -> None:
+            self.do_POST()
 
         def log_message(self, format: str, *args: object) -> None:
             return
@@ -193,3 +198,31 @@ def test_openrouter_score_prompt_names_every_rubric_criterion() -> None:
 
     prompt = json.loads(seen[0][1])["messages"][-1]["content"]
     assert all(criterion.value in prompt for criterion in Criterion)
+
+
+@pytest.mark.parametrize("remaining", [0, 1, 50])
+def test_quota_preflight_never_requests_a_completion(remaining: int) -> None:
+    reply = json.dumps(
+        {"data": {"free_model_daily_requests": {"remaining": remaining}}}
+    ).encode()
+    with _gateway(200, reply) as (url, seen):
+        llm = OpenRouterLLM(url, ("a:free",))
+        if remaining == 0:
+            with pytest.raises(DailyQuotaExhausted, match="allowance is used up"):
+                llm.check_available()
+        else:
+            llm.check_available()
+    assert seen == [("/v1/key", b"")]
+
+
+@pytest.mark.parametrize("reply", [b"{}", b"not json", b'{"data": null}'])
+def test_quota_preflight_fails_closed_on_unreadable_state(reply: bytes) -> None:
+    with _gateway(200, reply) as (url, _), pytest.raises(AdapterFailed):
+        OpenRouterLLM(url, ("a:free",)).check_available()
+
+
+def test_provider_429_does_not_claim_the_daily_quota_is_exhausted() -> None:
+    with _gateway(429, b"{}") as (url, _), pytest.raises(LLMBusy) as failed:
+        OpenRouterLLM(url, ("a:free",)).questions(JobPosting(ENGLISH))
+    assert "rate-limiting" in str(failed.value)
+    assert "allowance is used up" not in str(failed.value)

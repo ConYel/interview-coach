@@ -50,7 +50,7 @@ async function _request(url, options = {}) {
         if (sessionPath && response.status === 502) {
             window.location.assign(`${sessionPath}/report`);
         }
-        if (response.status === 422) {
+        if (response.status === 422 || response.status === 503) {
             const detail = await response.json();
             throw new Error(typeof detail.detail === "string" ? detail.detail : "Please check your job posting.");
         }
@@ -207,6 +207,8 @@ form.addEventListener("submit", async event => {
     try {
         context = new AudioContext();
         await context.resume();
+        status.textContent = "Checking AI availability...";
+        await _request("/voice/availability", { cache: "no-store" });
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const response = await _request("/voice", { method: "POST", body: new FormData(form) });
         sessionPath = (await response.json()).url;

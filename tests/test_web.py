@@ -15,7 +15,7 @@ from interview_coach.fakes import (
     fake_session,
 )
 from interview_coach.posting_check import _check_posting
-from interview_coach.session import Session
+from interview_coach.session import Adapter, AdapterFailed, DailyQuotaExhausted, Session
 from interview_coach.web import _asset_url, create_app
 from tests.failing_adapters import (
     FailingSpeechToText,
@@ -258,3 +258,41 @@ def test_asset_url_changes_when_content_changes(
     after = _asset_url("voice.js")
     assert before != after
     assert after.startswith("/static/voice.js?v=")
+
+
+@pytest.mark.parametrize("failure", [DailyQuotaExhausted(), AdapterFailed(Adapter.LLM)])
+def test_unavailable_ai_blocks_preflight_and_session_creation(
+    failure: AdapterFailed,
+) -> None:
+    def unavailable() -> None:
+        raise failure
+
+    client = TestClient(
+        create_app(
+            lambda: fake_session([]),
+            voice_session=lambda p, r: pytest.fail("Must not start an interview"),
+            check_available=unavailable,
+        )
+    )
+    preflight = client.get("/voice/availability")
+    start = client.post("/voice", data={"job_posting": ENGLISH})
+    assert preflight.status_code == start.status_code == 503
+    assert preflight.json()["detail"] == str(failure)
+    assert start.json()["detail"] == str(failure)
+
+
+def test_available_ai_preflight_does_not_create_a_session() -> None:
+    checked: list[bool] = []
+    client = TestClient(
+        create_app(
+            lambda: fake_session([]),
+            voice_session=lambda p, r: pytest.fail(
+                "Preflight must not start a session"
+            ),
+            check_available=lambda: checked.append(True),
+        )
+    )
+    response = client.get("/voice/availability")
+    assert response.status_code == 204
+    assert response.headers["cache-control"] == "no-store"
+    assert checked == [True]
