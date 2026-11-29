@@ -9,6 +9,29 @@ const player = document.getElementById("question-audio");
 const listening = document.getElementById("listening");
 const done = document.getElementById("done");
 const start = document.getElementById("start");
+const posting = document.getElementById("posting");
+const interview = document.getElementById("interview");
+const wordCount = document.getElementById("word-count");
+const sample = document.getElementById("sample");
+
+function updateWords() {
+    const count = posting.value.trim().split(/\s+/).filter(Boolean).length;
+    wordCount.textContent = `${count} words · minimum 150`;
+    start.disabled = count < 150;
+}
+posting.addEventListener("input", updateWords);
+sample.addEventListener("click", async () => {
+    try {
+        const response = await fetch("/static/sample-posting.txt");
+        if (!response.ok) throw new Error("Sample unavailable");
+        posting.value = await response.text();
+        updateWords();
+        posting.focus();
+    } catch (error) {
+        wordCount.textContent = "Sample unavailable. Please paste a public posting.";
+    }
+});
+updateWords();
 const phases = Object.freeze(JSON.parse(form.dataset.phases));
 const adapters = Object.freeze(JSON.parse(form.dataset.adapters));
 let activeAdapter = adapters.SPEECH_TO_TEXT;
@@ -27,6 +50,10 @@ async function _request(url, options = {}) {
         if (sessionPath && response.status === 502) {
             window.location.assign(`${sessionPath}/report`);
         }
+        if (response.status === 422) {
+            const detail = await response.json();
+            throw new Error(typeof detail.detail === "string" ? detail.detail : "Please check your job posting.");
+        }
         throw new Error(await response.text());
     }
     return response;
@@ -36,12 +63,16 @@ async function _play(sequence) {
     activeAdapter = adapters.TEXT_TO_SPEECH;
     player.src = `${sessionPath}/audio?sequence=${sequence}`;
     player.hidden = false;
-    status.textContent = "Listen to the question.";
+    status.textContent = "Press Play to hear the question. Recording starts when it finishes.";
     await new Promise((resolve, reject) => {
         player.onended = resolve;
         player.onerror = () => reject(new Error("Text to speech failed: audio playback."));
+        player.onplaying = () => {
+            status.textContent = "Listen to the question. Recording starts afterwards.";
+        };
+        player.load();
         player.play().catch(() => {
-            status.textContent = "Press Play to hear the question.";
+            status.textContent = "Press Play to hear the question. Recording starts when it finishes.";
         });
     });
     player.hidden = true;
@@ -162,7 +193,15 @@ async function _cleanup() {
 
 form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (posting.value.trim().split(/\s+/).filter(Boolean).length < 150) {
+        updateWords();
+        posting.focus();
+        return;
+    }
+    interview.hidden = false;
     start.disabled = true;
+    sample.disabled = true;
+    posting.readOnly = true;
     sessionPath = undefined;
     activeAdapter = adapters.SPEECH_TO_TEXT;
     try {
@@ -171,10 +210,11 @@ form.addEventListener("submit", async event => {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const response = await _request("/voice", { method: "POST", body: new FormData(form) });
         sessionPath = (await response.json()).url;
+        form.hidden = true;
         status.textContent = "Preparing your questions...";
         await _session();
     } catch (error) {
-        status.textContent = `${activeAdapter} failed. ${error.message}`;
+        status.textContent = sessionPath ? `${activeAdapter} failed. ${error.message}` : error.message;
         if (sessionPath) {
             try {
                 await fetch(`${sessionPath}/failure`, {
@@ -190,7 +230,10 @@ form.addEventListener("submit", async event => {
         }
     } finally {
         await _cleanup();
-        start.disabled = false;
+        form.hidden = false;
+        posting.readOnly = false;
+        sample.disabled = false;
+        updateWords();
     }
 });
 

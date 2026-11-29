@@ -114,7 +114,7 @@ def test_voice_page_offers_done_and_listening_status() -> None:
         assert 'id="voice-form"' in page.text
         assert 'id="done"' in page.text
         assert 'id="listening"' in page.text
-        assert 'src="/static/voice.js"' in page.text
+        assert 'src="/static/voice.js?v=' in page.text
         assert client.get("/static/voice.js").status_code == 200
 
 

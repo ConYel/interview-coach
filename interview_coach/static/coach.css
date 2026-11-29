@@ -142,3 +142,18 @@ footer .made-by img { border-radius: 50%; object-fit: cover; clip-path: circle(4
   .card, section { background: #fff; border-color: #ccc; box-shadow: none; break-inside: avoid; }
   .mark dd { color: #333; }
 }
+
+[hidden] { display: none !important; }
+.eyebrow { color: var(--accent-light); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; }
+.intro { font-size: clamp(1.4rem, 4vw, 2rem); color: var(--silver-bright); line-height: 1.25; max-width: 28rem; }
+.journey { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; padding-left: 1.25rem; margin: 2rem 0; font-size: 0.9rem; }
+.journey li::marker { color: var(--accent-light); font-weight: 700; }
+.hint { font-size: 0.85rem; color: var(--silver); margin: 0.5rem 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.secondary { background: transparent; color: var(--silver-bright); border: 1px solid var(--edge); }
+.interview { border-top: 3px solid var(--accent); margin-top: 2rem; }
+.interview #question { font-size: clamp(1.3rem, 4vw, 1.8rem); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

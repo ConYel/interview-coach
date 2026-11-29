@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,8 +14,9 @@ from interview_coach.fakes import (
     FakeTextToSpeech,
     fake_session,
 )
+from interview_coach.posting_check import _check_posting
 from interview_coach.session import Session
-from interview_coach.web import create_app
+from interview_coach.web import _asset_url, create_app
 from tests.failing_adapters import (
     FailingSpeechToText,
     FailingTextToSpeech,
@@ -225,3 +227,34 @@ def test_report_marks_each_score_with_its_band_and_offers_print() -> None:
     assert page.count('class="mark high"') == 6
     assert "window.print()" in page
     assert '<a class="restart" href="/">Start another interview</a>' in page
+
+
+def test_sample_posting_is_served_and_passes_the_real_posting_guard() -> None:
+    client = TestClient(create_app(lambda: fake_session([])))
+    response = client.get("/static/sample-posting.txt")
+    assert response.status_code == 200
+    _check_posting(response.text)
+
+
+def test_voice_start_page_explains_the_journey_and_offers_a_sample() -> None:
+    client = TestClient(
+        create_app(
+            lambda: fake_session([]), voice_session=lambda p, r: fake_session([])
+        )
+    )
+    page = client.get("/").text
+    assert "Try a sample posting" in page
+    assert 'id="word-count"' in page
+    assert "Free AI providers may retain your content" in page
+    assert "Talk it through" in page
+    assert 'id="interview" class="card interview" hidden' in page
+
+
+def test_asset_url_changes_when_content_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = _asset_url("voice.js")
+    monkeypatch.setattr(Path, "read_bytes", lambda self: b"updated script")
+    after = _asset_url("voice.js")
+    assert before != after
+    assert after.startswith("/static/voice.js?v=")

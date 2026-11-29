@@ -132,6 +132,9 @@ def test_openrouter_returns_the_reply_without_a_code_fence() -> None:
     request = json.loads(body)
     assert request["models"] == ["a:free", "b:free"]
     assert "I like it." in request["messages"][-1]["content"]
+    prompt = request["messages"][-1]["content"]
+    assert "politely ask the candidate to answer it directly" in prompt
+    assert "Do not assume they are joking" in prompt
 
 
 def test_openrouter_rejects_a_reply_without_choices() -> None:

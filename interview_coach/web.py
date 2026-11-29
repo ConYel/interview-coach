@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from enum import StrEnum
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 from typing import Annotated, Literal
@@ -40,16 +41,21 @@ class StartSession(BaseModel):
     job_posting: str = ""
 
 
+def _asset_url(name: str) -> str:
+    content = Path(__file__).with_name("static").joinpath(name).read_bytes()
+    return f"/static/{name}?v={sha256(content).hexdigest()[:12]}"
+
+
 def _page(title: str, content: str) -> str:
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title><link rel="stylesheet" href="/static/coach.css">
+<title>{title}</title><link rel="stylesheet" href="{_asset_url("coach.css")}">
 <body><main><h1>{title}</h1>
 {content}</main>
 <footer><div id="plankton-canvas"></div>
 <p>Interview Coach on a Fly.io Sprite, speech by Deepgram, questions by OpenRouter</p>
 <p class="made-by">Made by <img src="/static/logo.jpg" alt="Company logo" width="28" height="28"></p>
-</footer><script src="/static/plankton.js" defer></script></body></html>"""
+</footer><script src="{_asset_url("plankton.js")}" defer></script></body></html>"""
 
 
 class _Band(StrEnum):
@@ -121,17 +127,25 @@ def _voice_page() -> str:
     )
     return _page(
         "Interview Coach",
-        f'''<form id="voice-form" method="post" action="/voice"
+        f'''<p class="eyebrow">YOUR NEXT INTERVIEW, REHEARSED</p>
+<p class="intro">Practice out loud. Leave with a clearer answer.</p>
+<ol class="journey"><li>Paste a posting</li><li>Talk it through</li><li>Get your report</li></ol>
+<form id="voice-form" class="card" method="post" action="/voice"
  data-silence="{SILENCE_SECONDS}" data-maximum="{MAX_ANSWER_SECONDS}"
  data-rate="{PCM_SAMPLE_RATE}" data-phases="{phases}" data-adapters="{adapters}">
 <label for="posting">Paste a job posting (at least 150 words)</label><br>
-<textarea id="posting" name="job_posting" rows="10" cols="40"></textarea><br>
-<button id="start" type="submit">Start</button></form>
+<textarea id="posting" name="job_posting" rows="10" cols="40" aria-describedby="word-count privacy-note"></textarea>
+<p id="word-count" class="hint" aria-live="polite">0 words · minimum 150</p>
+<p id="privacy-note" class="hint">Use public postings and invented answers only. Free AI providers may retain your content.</p>
+<div class="actions"><button id="start" type="submit" disabled>Start interview</button>
+<button id="sample" class="secondary" type="button">Try a sample posting</button></div></form>
+<div id="interview" class="card interview" hidden>
+<p class="eyebrow">YOUR PRACTICE SESSION</p>
 <p id="status" role="status" aria-live="polite">Ready.</p>
 <h2 id="question"></h2><audio id="question-audio" controls hidden></audio>
-<p id="listening" hidden>Listening...</p>
-<button id="done" type="button" disabled>Done</button>
-<script src="/static/voice.js" defer></script>''',
+<p id="listening" hidden>Listening to you...</p>
+<button id="done" type="button" disabled>Finish answer</button></div>
+<script src="{_asset_url("voice.js")}" defer></script>''',
     )
 
 

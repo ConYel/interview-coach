@@ -160,6 +160,9 @@ class OpenRouterLLM:
         return self._ask(
             f"Job posting:\n{job_posting}\n\nQuestion: {question}\nAnswer: {answer}"
             "\n\nAsk one short follow-up question that digs into this answer. "
+            "If the answer does not address the question, politely ask the candidate "
+            "to answer it directly and briefly restate what you need. "
+            "Do not assume they are joking, scold them, or invent details. "
             'Shape: {"follow_up": "..."}'
         )
 

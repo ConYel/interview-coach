@@ -1,0 +1,13 @@
+Junior Python Developer
+
+We are a small software team building command-line tools that help researchers process public biological datasets. We are looking for a junior developer who enjoys solving practical problems and wants to learn how reliable scientific software is built.
+
+In this role, you will write and maintain Python tools, add automated tests, investigate bugs, and document how to install and run the software. You will work alongside a senior developer, participate in code reviews, and help turn research requests into clear, manageable development tasks.
+
+You should understand Python functions, collections, file handling, and error handling. Basic familiarity with Git and Linux commands is expected. Experience with scientific datasets, containers, or continuous integration is helpful but not required.
+
+We value clear communication, reproducible results, and straightforward solutions. You should be comfortable explaining your approach, asking for help when needed, and responding constructively to feedback.
+
+During your first three months, you will improve an existing data-processing tool, add tests for its common failure cases, and update its user documentation.
+
+This is a remote role within Europe. The interview will cover a project you have worked on, how you investigate unfamiliar problems, and how you collaborate with other people.
