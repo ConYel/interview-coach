@@ -10,7 +10,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from interview_coach.session import Adapter, AdapterFailed, Answer, Question
+from interview_coach.session import (
+    Adapter,
+    AdapterFailed,
+    Answer,
+    NothingHeard,
+    Question,
+)
 
 
 class _RemoteError(StrEnum):
@@ -48,8 +54,10 @@ class SocketSpeechToText:
         reply = _request(self.path, self.record(), self.timeout, Adapter.SPEECH_TO_TEXT)
         try:
             text = reply.decode("utf-8").strip()
-            if not text or text.startswith(_RemoteError.SPEECH_TO_TEXT):
+            if text.startswith(_RemoteError.SPEECH_TO_TEXT):
                 raise AdapterFailed(Adapter.SPEECH_TO_TEXT)
+            if not text:
+                raise NothingHeard
             return Answer(text)
         except UnicodeDecodeError as error:
             raise AdapterFailed(Adapter.SPEECH_TO_TEXT) from error

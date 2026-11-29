@@ -105,6 +105,14 @@ class AdapterFailed(Exception):
         self.adapter = adapter
 
 
+class NothingHeard(Exception):
+    """The answer was transcribed but held no words: ask again, not a failure."""
+
+
+SPEECH_ATTEMPTS = 3
+NOT_HEARD = "Sorry, I did not catch that."
+
+
 @runtime_checkable
 class SpeechToText(Protocol):
     def next_answer(self) -> Answer: ...
@@ -246,8 +254,14 @@ class Session:
         )
 
     def _ask(self, question: Question) -> Answer:
-        self.text_to_speech.speak(question)
-        return self.speech_to_text.next_answer()
+        spoken = question
+        for _ in range(SPEECH_ATTEMPTS):
+            self.text_to_speech.speak(spoken)
+            try:
+                return self.speech_to_text.next_answer()
+            except NothingHeard:
+                spoken = Question(f"{NOT_HEARD} {question}")
+        raise AdapterFailed(Adapter.SPEECH_TO_TEXT)
 
     def _report_entry(
         self, job_posting: JobPosting, answered_question: AnsweredQuestion

@@ -12,7 +12,13 @@ from threading import Event
 
 import pytest
 
-from interview_coach.session import Adapter, AdapterFailed, Answer, Question
+from interview_coach.session import (
+    Adapter,
+    AdapterFailed,
+    Answer,
+    NothingHeard,
+    Question,
+)
 from interview_coach.voice import SocketSpeechToText, SocketTextToSpeech
 
 
@@ -173,16 +179,20 @@ def test_adapter_times_out_when_relay_never_replies(
                 served.result(timeout=2)
 
 
-@pytest.mark.parametrize(
-    "reply", [b"\x00 \n", b"\x00\xff", b"\x00[stt error: ValueError]\n"]
-)
-def test_qwen_rejects_blank_invalid_and_error_transcripts(
+@pytest.mark.parametrize("reply", [b"\x00\xff", b"\x00[stt error: ValueError]\n"])
+def test_qwen_rejects_invalid_and_error_transcripts(
     tmp_path: Path, reply: bytes
 ) -> None:
     path = tmp_path / "stt.sock"
     with _reply_server(path, reply), pytest.raises(AdapterFailed) as failed:
         _transcribe(path)
     assert failed.value.adapter is Adapter.SPEECH_TO_TEXT
+
+
+def test_qwen_blank_transcript_means_nothing_heard(tmp_path: Path) -> None:
+    path = tmp_path / "stt.sock"
+    with _reply_server(path, b"\x00 \n"), pytest.raises(NothingHeard):
+        _transcribe(path)
 
 
 @pytest.mark.parametrize(

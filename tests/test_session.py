@@ -20,11 +20,14 @@ from interview_coach.posting_check import (
     PostingTooShort,
 )
 from interview_coach.session import (
+    NOT_HEARD,
+    SPEECH_ATTEMPTS,
     Adapter,
     AdapterFailed,
     ExchangeRound,
     FailedItem,
     JobPosting,
+    Question,
     ReportEntry,
     Score,
     Session,
@@ -38,6 +41,7 @@ from tests.failing_adapters import (
     FollowUpScoreFailingLLM,
     QuestionsFailingLLM,
     ScoreFailingLLM,
+    SilentSpeechToText,
 )
 from tests.postings import ENGLISH, FRENCH, first_words
 from tests.scripted_llm import ScriptedFollowUpLLM, ScriptedScoreLLM
@@ -751,3 +755,38 @@ def test_llm_failing_on_a_follow_up_score_stops_the_session_with_no_report() -> 
         ("score", ENGLISH, FOLLOW_UPS[0], FOLLOW_UP_ANSWERS[0]),
     ]
     assert [call[0] for call in calls].count("score") == 2
+
+
+def test_nothing_heard_asks_the_same_question_again() -> None:
+    calls: Calls = []
+    session = Session(
+        SilentSpeechToText(calls, silent_turns=1),
+        FakeTextToSpeech(calls),
+        FakeLLM(calls),
+    )
+
+    report = session.start(ENGLISH)
+
+    assert calls[:5] == [
+        ("questions", ENGLISH),
+        ("speak", QUESTIONS[0]),
+        ("silence",),
+        ("speak", Question(f"{NOT_HEARD} {QUESTIONS[0]}")),
+        ("answer", ANSWERS[0]),
+    ]
+    assert report.entries[0].main.question == QUESTIONS[0]
+
+
+def test_nothing_heard_too_often_stops_the_session_naming_speech_to_text() -> None:
+    calls: Calls = []
+    session = Session(
+        SilentSpeechToText(calls, silent_turns=SPEECH_ATTEMPTS),
+        FakeTextToSpeech(calls),
+        FakeLLM(calls),
+    )
+
+    with pytest.raises(AdapterFailed) as failed:
+        session.start(ENGLISH)
+
+    assert failed.value.adapter is Adapter.SPEECH_TO_TEXT
+    assert [call[0] for call in calls].count("silence") == SPEECH_ATTEMPTS

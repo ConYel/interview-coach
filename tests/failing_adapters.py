@@ -8,6 +8,7 @@ from interview_coach.session import (
     AdapterFailed,
     Answer,
     JobPosting,
+    NothingHeard,
     Question,
 )
 
@@ -52,6 +53,19 @@ class FailingSpeechToText(FakeSpeechToText):
     def next_answer(self) -> Answer:
         self.calls.append(("answer",))
         raise AdapterFailed(Adapter.SPEECH_TO_TEXT)
+
+
+class SilentSpeechToText(FakeSpeechToText):
+    def __init__(self, calls: Calls, silent_turns: int) -> None:
+        super().__init__(calls)
+        self.silent_turns = silent_turns
+
+    def next_answer(self) -> Answer:
+        if self.silent_turns:
+            self.silent_turns -= 1
+            self.calls.append(("silence",))
+            raise NothingHeard
+        return super().next_answer()
 
 
 class FollowUpFailingSpeechToText(FakeSpeechToText):
