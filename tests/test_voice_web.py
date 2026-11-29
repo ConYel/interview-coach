@@ -1,6 +1,7 @@
 # Copyright 2026 Konstantinos Geles
 # SPDX-License-Identifier: Apache-2.0
 from collections.abc import Callable
+from threading import Event
 
 import anyio
 import pytest
@@ -318,6 +319,24 @@ def test_new_start_closes_the_previous_browser_session() -> None:
         assert client.get(f"{new}/event").json()["phase"] == "ready"
 
 
+def _answer_scope(app: object, path: str) -> Scope:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": f"{path}/answer",
+        "raw_path": f"{path}/answer".encode(),
+        "query_string": b"sequence=1",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/octet-stream")],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+        "app": app,
+    }
+
+
 def test_oversized_upload_is_refused_before_the_body_is_read() -> None:
     chunk = b"\x00\x01" * 32_768
     limit = 2 * MAX_ANSWER_BYTES // len(chunk)
@@ -339,21 +358,42 @@ def test_oversized_upload_is_refused_before_the_body_is_read() -> None:
         async def send(message: Message) -> None:
             messages.append(message)
 
-        scope: Scope = {
-            "type": "http",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "method": "POST",
-            "scheme": "http",
-            "path": f"{path}/answer",
-            "raw_path": f"{path}/answer".encode(),
-            "query_string": b"sequence=1",
-            "root_path": "",
-            "headers": [(b"content-type", b"application/octet-stream")],
-            "client": ("127.0.0.1", 1),
-            "server": ("testserver", 80),
-            "app": app,
-        }
-        anyio.run(app, scope, receive, send)
+        anyio.run(app, _answer_scope(app, path), receive, send)
     assert messages[0]["status"] == 502
     assert sent * len(chunk) <= MAX_ANSWER_BYTES + len(chunk)
+
+
+def test_upload_to_a_session_replaced_mid_request_is_refused() -> None:
+    hold = Event()
+
+    def factory(
+        play: Callable[[Question, bytes], None], record: Callable[[], bytes]
+    ) -> Session:
+        def held() -> bytes:
+            hold.wait(5)
+            return record()
+
+        return _browser_factory(play, held)
+
+    app = create_app(
+        lambda: factory(lambda question, audio: None, lambda: b""),
+        voice_session=factory,
+        answer_timeout=30.0,
+    )
+    try:
+        with TestClient(app) as client:
+            old = client.post("/voice", data={"job_posting": ENGLISH}).json()["url"]
+            assert client.get(f"{old}/event").json()["phase"] == "ready"
+            messages: list[Message] = []
+
+            async def receive() -> Message:
+                client.post("/voice", data={"job_posting": ENGLISH})
+                return {"type": "http.request", "body": b"\x00\x01", "more_body": False}
+
+            async def send(message: Message) -> None:
+                messages.append(message)
+
+            anyio.run(app, _answer_scope(app, old), receive, send)
+    finally:
+        hold.set()
+    assert messages[0]["status"] == 409

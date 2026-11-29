@@ -15,7 +15,7 @@ RELAY_RUNTIME = $$(podman image inspect --format '{{.Id}}' $(RELAY_IMAGE))
 integration-ready:
 	@test '$(VOICE_HOST_DEPLOYED)' = yes || { echo 'Confirm voice host deployment first: VOICE_HOST_DEPLOYED=yes' >&2; exit 1; }
 	@case '$(VOICE_HOST_REMOTE)' in [A-Za-z0-9_]*@[A-Za-z0-9]*) ;; *) echo 'Set VOICE_HOST_REMOTE=user@host.' >&2; exit 1;; esac
-	@case '$(VOICE_HOST_REMOTE)' in *[!A-Za-z0-9_.@-]*) echo 'VOICE_HOST_REMOTE must be user@host.' >&2; exit 1;; esac
+	@case '$(VOICE_HOST_REMOTE)' in *[!A-Za-z0-9_.@-]*|*@*@*) echo 'VOICE_HOST_REMOTE must be user@host.' >&2; exit 1;; esac
 
 voice-sockets: rootless
 	mkdir -p "$(VOICE_SOCKET_DIR)"

@@ -126,7 +126,11 @@ class _BrowserSession:
             self._condition.notify_all()
 
     def _check_sequence(self, sequence: int) -> None:
-        if self._phase is not VoicePhase.READY or sequence != self._sequence:
+        if (
+            self._closed
+            or self._phase is not VoicePhase.READY
+            or sequence != self._sequence
+        ):
             raise HTTPException(409, "This question is no longer listening.")
 
     def _result(self) -> Report:

@@ -111,6 +111,7 @@ guards:
 	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE= 2>/dev/null
 	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE='-oProxyCommand=id' 2>/dev/null
 	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE='u@h;id' 2>/dev/null
+	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE=u@h@x 2>/dev/null
 	@$(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE=user@host.lan >/dev/null
 	@! $(MAKE) --no-print-directory inputs PORT='8000;id' 2>/dev/null
 	@! $(MAKE) --no-print-directory inputs PORT=80 2>/dev/null
