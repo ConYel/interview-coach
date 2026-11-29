@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 from collections.abc import Callable
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import Message, Scope
 
+from interview_coach.browser_session import MAX_ANSWER_BYTES
 from interview_coach.fakes import Calls, FakeLLM
-from interview_coach.session import Adapter, Answer, Question, Session
+from interview_coach.session import Adapter, AdapterFailed, Answer, Question, Session
 from interview_coach.web import create_app
 from tests.failing_adapters import (
     FailingTextToSpeech,
@@ -253,3 +256,104 @@ def test_browser_recording_or_playback_failure_names_adapter_and_stops_session(
             ).status_code
             == 409
         )
+
+
+def test_answer_for_another_question_is_refused_and_the_real_one_still_counts() -> None:
+    with TestClient(
+        create_app(
+            lambda: _browser_factory(lambda question, audio: None, lambda: b""),
+            voice_session=_browser_factory,
+        )
+    ) as client:
+        path = client.post("/voice", data={"job_posting": ENGLISH}).json()["url"]
+        assert client.get(f"{path}/event").json()["sequence"] == 1
+        for sequence in (2, 3):
+            stale = client.post(
+                f"{path}/answer", params={"sequence": sequence}, content=b"\x00\x01"
+            )
+            assert stale.status_code == 409
+            assert (
+                client.get(f"{path}/audio", params={"sequence": sequence}).status_code
+                == 409
+            )
+        assert (
+            client.post(
+                f"{path}/answer", params={"sequence": 1}, content=b"\x00\x01"
+            ).status_code
+            == 204
+        )
+        assert client.get(f"{path}/event", params={"after": 1}).json()["sequence"] == 2
+
+
+def test_new_start_closes_the_previous_browser_session() -> None:
+    plays: list[Callable[[Question, bytes], None]] = []
+
+    def factory(
+        play: Callable[[Question, bytes], None], record: Callable[[], bytes]
+    ) -> Session:
+        plays.append(play)
+        return _browser_factory(play, record)
+
+    with TestClient(
+        create_app(
+            lambda: factory(lambda question, audio: None, lambda: b""),
+            voice_session=factory,
+            answer_timeout=30.0,
+        )
+    ) as client:
+        old = client.post("/voice", data={"job_posting": ENGLISH}).json()["url"]
+        assert client.get(f"{old}/event").json()["phase"] == "ready"
+        new = client.post("/voice", data={"job_posting": ENGLISH}).json()["url"]
+        assert new != old
+        assert client.get(f"{old}/event").status_code == 404
+        assert (
+            client.post(
+                f"{old}/answer", params={"sequence": 1}, content=b"\x00\x01"
+            ).status_code
+            == 404
+        )
+        with pytest.raises(AdapterFailed) as failed:
+            plays[0](Question("Why this role?"), _wav())
+        assert failed.value.adapter is Adapter.TEXT_TO_SPEECH
+        assert client.get(f"{new}/event").json()["phase"] == "ready"
+
+
+def test_oversized_upload_is_refused_before_the_body_is_read() -> None:
+    chunk = b"\x00\x01" * 32_768
+    limit = 2 * MAX_ANSWER_BYTES // len(chunk)
+    app = create_app(
+        lambda: _browser_factory(lambda question, audio: None, lambda: b""),
+        voice_session=_browser_factory,
+    )
+    with TestClient(app) as client:
+        path = client.post("/voice", data={"job_posting": ENGLISH}).json()["url"]
+        client.get(f"{path}/event")
+        sent = 0
+        messages: list[Message] = []
+
+        async def receive() -> Message:
+            nonlocal sent
+            sent += 1
+            return {"type": "http.request", "body": chunk, "more_body": sent < limit}
+
+        async def send(message: Message) -> None:
+            messages.append(message)
+
+        scope: Scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": f"{path}/answer",
+            "raw_path": f"{path}/answer".encode(),
+            "query_string": b"sequence=1",
+            "root_path": "",
+            "headers": [(b"content-type", b"application/octet-stream")],
+            "client": ("127.0.0.1", 1),
+            "server": ("testserver", 80),
+            "app": app,
+        }
+        anyio.run(app, scope, receive, send)
+    assert messages[0]["status"] == 502
+    assert sent * len(chunk) <= MAX_ANSWER_BYTES + len(chunk)

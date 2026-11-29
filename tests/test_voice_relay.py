@@ -4,6 +4,7 @@ import os
 import selectors
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -89,6 +90,7 @@ def test_kokoro_audio_crosses_the_real_relay(tmp_path: Path) -> None:
     "program",
     [
         "import sys\nsys.stdin.buffer.read()\nsys.exit(23)\n",
+        "import sys\nsys.stdin.buffer.read()\nsys.stdout.write('partial')\nsys.exit(1)\n",
         "import sys\nsys.stdin.buffer.read()\n",
         "import sys, threading\nsys.stdin.buffer.read()\nthreading.Event().wait(5)\n",
     ],
@@ -110,6 +112,17 @@ def test_ssh_failure_no_reply_or_hang_names_the_adapter(
         }
         operations[adapter]()
     assert failed.value.adapter is adapter
+
+
+def test_hung_ssh_is_cut_by_the_relay_timeout_not_the_client(tmp_path: Path) -> None:
+    program = (
+        "import sys, threading\nsys.stdin.buffer.read()\nthreading.Event().wait(5)\n"
+    )
+    with _relay(tmp_path, program) as path:
+        started = time.monotonic()
+        with pytest.raises(AdapterFailed):
+            SocketSpeechToText(path, lambda: b"\x00\x01", 3.0).next_answer()
+    assert time.monotonic() - started < 1.5
 
 
 @pytest.mark.parametrize("pcm", [b"", b"x", b"\x00\x01" * (16_000 * 120 + 1)])

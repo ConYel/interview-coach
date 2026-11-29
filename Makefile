@@ -4,6 +4,8 @@
 IMAGE := localhost/interview-coach
 TOOLCHAIN := $(IMAGE)-toolchain
 SSH_IMAGE := quay.io/stagex/user-openssh@sha256:91138b74e8c92b5d3e60116a57d9b64d1358fd00b6d2ece827b923e8051fdbea
+SSH_CRYPTO_IMAGE := docker.io/stagex/core-openssl@sha256:0ea25b654c044622a62c0a8707123a9ca5c87b6ef39dc178e3fe6d972c7e690d
+SSH_ZLIB_IMAGE := docker.io/stagex/core-zlib@sha256:4e04df81afff7711584c59f3d8c44d8fda5887378fc972e910f871330337db90
 RELAY_IMAGE := $(IMAGE)-relay
 # local image: no registry @sha256, ID = pin
 TOOLCHAIN_ID := 7ab2c50e9a7954e76b500df1b3b5012c3f9631366a682f9b8a04b295a1dea6d3
@@ -14,7 +16,8 @@ ROOTLESS = $(shell podman info --format '{{.Host.Security.Rootless}}')
 SOURCE_MODE := ro
 VENV_MODE := ro
 NETWORK := none
-BUILD = podman build --timestamp 1 --pull=never --network=none --build-arg SSH_IMAGE=$(SSH_IMAGE) $(BUILD_CACHE)
+BUILD = podman build --timestamp 1 --pull=never --network=none --build-arg SSH_IMAGE=$(SSH_IMAGE) \
+	--build-arg SSH_CRYPTO_IMAGE=$(SSH_CRYPTO_IMAGE) --build-arg SSH_ZLIB_IMAGE=$(SSH_ZLIB_IMAGE) $(BUILD_CACHE)
 
 SAFE = podman run --rm --init --pull=never --network=$(NETWORK) \
 	--read-only --cap-drop=all --security-opt=no-new-privileges \
@@ -34,8 +37,8 @@ help:
 		'make format      # offline, rewrites source' \
 		'make build run   # shipped runtime image' \
 		'make fetch-relay build-relay # pinned SSH relay dependency and offline image' \
-		'make integration VOICE_HOST_DEPLOYED=yes # live voice roundtrip, needs a voice host' \
-		'make voice VOICE_HOST_DEPLOYED=yes # browser voice app, needs a voice host' \
+		'make integration VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE=user@host # live voice roundtrip, needs a voice host' \
+		'make voice VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE=user@host # browser voice app, needs a voice host' \
 		'make guards      # negative tests for the make guards'
 
 rootless:
@@ -68,8 +71,8 @@ fetch: LOCK_MOUNT := -v "$(CURDIR)/uv.lock:/app/uv.lock:rw,Z"
 
 fetch-relay: rootless
 	podman pull $(SSH_IMAGE)
-	podman pull quay.io/stagex/core-openssl@sha256:0ea25b654c044622a62c0a8707123a9ca5c87b6ef39dc178e3fe6d972c7e690d
-	podman pull quay.io/stagex/core-zlib@sha256:4e04df81afff7711584c59f3d8c44d8fda5887378fc972e910f871330337db90
+	podman pull $(SSH_CRYPTO_IMAGE)
+	podman pull $(SSH_ZLIB_IMAGE)
 
 format: toolchain-check volumes
 	$(DEV) ruff format --no-cache interview_coach tests integration
@@ -104,7 +107,11 @@ run: NETWORK := private
 
 guards:
 	@! $(MAKE) --no-print-directory rootless ROOTLESS=false 2>/dev/null
-	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=no 2>/dev/null
+	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=no VOICE_HOST_REMOTE=user@host 2>/dev/null
+	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE= 2>/dev/null
+	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE='-oProxyCommand=id' 2>/dev/null
+	@! $(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE='u@h;id' 2>/dev/null
+	@$(MAKE) --no-print-directory integration-ready VOICE_HOST_DEPLOYED=yes VOICE_HOST_REMOTE=user@host.lan >/dev/null
 	@! $(MAKE) --no-print-directory inputs PORT='8000;id' 2>/dev/null
 	@! $(MAKE) --no-print-directory inputs PORT=80 2>/dev/null
 	@! $(MAKE) --no-print-directory toolchain-check TOOLCHAIN_ID='abc;id' 2>/dev/null

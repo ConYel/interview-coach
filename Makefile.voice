@@ -3,7 +3,7 @@
 VOICE_SOCKET_DIR ?= $(CURDIR)/.cache/voice-sockets
 VOICE_STT_SSH ?=
 VOICE_TTS_SSH ?=
-VOICE_HOST_REMOTE ?= 
+VOICE_HOST_REMOTE ?=
 VOICE_HOST_DEPLOYED ?= no
 RELAY_USER = --userns=keep-id:uid=65534,gid=65534 --user 65534:65534
 RELAY_MOUNT = -v "$(VOICE_SOCKET_DIR):/voice:z"
@@ -14,6 +14,8 @@ RELAY_RUNTIME = $$(podman image inspect --format '{{.Id}}' $(RELAY_IMAGE))
 
 integration-ready:
 	@test '$(VOICE_HOST_DEPLOYED)' = yes || { echo 'Confirm voice host deployment first: VOICE_HOST_DEPLOYED=yes' >&2; exit 1; }
+	@case '$(VOICE_HOST_REMOTE)' in [A-Za-z0-9_]*@[A-Za-z0-9]*) ;; *) echo 'Set VOICE_HOST_REMOTE=user@host.' >&2; exit 1;; esac
+	@case '$(VOICE_HOST_REMOTE)' in *[!A-Za-z0-9_.@-]*) echo 'VOICE_HOST_REMOTE must be user@host.' >&2; exit 1;; esac
 
 voice-sockets: rootless
 	mkdir -p "$(VOICE_SOCKET_DIR)"
@@ -49,16 +51,19 @@ voice-host-test: integration-ready toolchain-check volumes
 	$(DEV) python -m pytest -p no:cacheprovider -p tests.conftest -s integration
 voice-host-test: DEV_MOUNTS = -v "$(VOICE_SOCKET_DIR):/voice:ro,z"
 
+# relays only live as long as the final target
+WITH_RELAYS = @set -eu; stt=no; tts=no; \
+	cleanup() { \
+		if test "$$tts" = yes && podman container exists interview-coach-relay-tts; then podman stop --time 2 interview-coach-relay-tts; fi; \
+		if test "$$stt" = yes && podman container exists interview-coach-relay-stt; then podman stop --time 2 interview-coach-relay-stt; fi; \
+	}; trap cleanup EXIT INT TERM; \
+	$(MAKE) --no-print-directory relay-stt; stt=yes; \
+	$(MAKE) --no-print-directory relay-tts; tts=yes; \
+	$(MAKE) --no-print-directory relays-ready; \
+	$(MAKE) --no-print-directory
+
 integration: integration-ready toolchain-check
-	@set -eu; stt=no; tts=no; \
-		cleanup() { \
-			if test "$$tts" = yes && podman container exists interview-coach-relay-tts; then podman stop --time 2 interview-coach-relay-tts; fi; \
-			if test "$$stt" = yes && podman container exists interview-coach-relay-stt; then podman stop --time 2 interview-coach-relay-stt; fi; \
-		}; trap cleanup EXIT INT TERM; \
-		$(MAKE) --no-print-directory relay-stt; stt=yes; \
-		$(MAKE) --no-print-directory relay-tts; tts=yes; \
-		$(MAKE) --no-print-directory relays-ready; \
-		$(MAKE) --no-print-directory voice-host-test
+	$(WITH_RELAYS) voice-host-test
 
 run-voice: integration-ready inputs toolchain-check
 	$(SAFE) --name interview-coach-run $(RELAY_USER) -p 127.0.0.1:$(PORT):8000 \
@@ -67,12 +72,4 @@ run-voice: integration-ready inputs toolchain-check
 run-voice: NETWORK := private
 
 voice: integration-ready inputs toolchain-check
-	@set -eu; stt=no; tts=no; \
-		cleanup() { \
-			if test "$$tts" = yes && podman container exists interview-coach-relay-tts; then podman stop --time 2 interview-coach-relay-tts; fi; \
-			if test "$$stt" = yes && podman container exists interview-coach-relay-stt; then podman stop --time 2 interview-coach-relay-stt; fi; \
-		}; trap cleanup EXIT INT TERM; \
-		$(MAKE) --no-print-directory relay-stt; stt=yes; \
-		$(MAKE) --no-print-directory relay-tts; tts=yes; \
-		$(MAKE) --no-print-directory relays-ready; \
-		$(MAKE) --no-print-directory run-voice
+	$(WITH_RELAYS) run-voice

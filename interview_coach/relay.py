@@ -85,8 +85,6 @@ def _relay_connection(connection: socket.socket, settings: _RelaySettings) -> No
             timeout=_remaining(deadline),
             check=True,
         )
-        if not result.stdout:
-            raise ValueError("No reply")
         connection.settimeout(_remaining(deadline))
         connection.sendall(b"\x00" + result.stdout)
     except OSError, subprocess.SubprocessError, ValueError:
